@@ -2,13 +2,18 @@
 
 namespace App\Http\Controllers\Web;
 
-use App\Enums\DeudaEstado;
-use App\Enums\PagoEstado;
+use App\Enums\DebtStatus;
+use App\Enums\PaymentStatus;
 use App\Http\Controllers\Controller;
-use App\Models\CuentaReceptora;
-use App\Models\Deuda;
-use App\Models\Dispositivo;
-use App\Models\PagoRecibido;
+use App\Models\Client;
+use App\Models\Company;
+use App\Models\Debt;
+use App\Models\Device;
+use App\Models\PaymentPromise;
+use App\Models\PortalVoucher;
+use App\Models\ReceivedPayment;
+use App\Models\ReceivingAccount;
+use App\Models\SupportTicket;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -29,251 +34,280 @@ class DashboardController extends Controller
         $d15 = $now->subDays(15)->format('Y-m-d');
         $d30 = $now->subDays(30)->format('Y-m-d');
 
-        $auto = PagoEstado::AutoConciliado->value;
-        $asignado = PagoEstado::Asignado->value;
-        $enRevision = PagoEstado::EnRevision->value;
-        $pendiente = DeudaEstado::Pendiente->value;
-        $parcial = DeudaEstado::ParcialmentePagada->value;
-        $enVerificacion = DeudaEstado::EnVerificacion->value;
+        $auto = PaymentStatus::AutoReconciled->value;
+        $assigned = PaymentStatus::Assigned->value;
+        $inReview = PaymentStatus::InReview->value;
+        $pending = DebtStatus::Pending->value;
+        $partial = DebtStatus::PartiallyPaid->value;
+        $underReview = DebtStatus::UnderReview->value;
 
-        $pagosKpi = PagoRecibido::query()
+        $paymentsKpi = ReceivedPayment::query()
             ->selectRaw(
-                'coalesce(sum(case when estado in (?, ?) and fecha_pago >= ? then monto_cents else 0 end), 0) as cobrado_mes_cents,
-                coalesce(sum(case when estado in (?, ?) and fecha_pago between ? and ? then monto_cents else 0 end), 0) as cobrado_mes_anterior_cents,
-                coalesce(sum(case when estado in (?, ?) and fecha_pago >= ? then monto_cents else 0 end), 0) as conciliado_hoy_cents,
-                sum(case when estado in (?, ?) and fecha_pago >= ? then 1 else 0 end) as pagos_mes_count,
-                sum(case when estado = ? and fecha_pago >= ? then 1 else 0 end) as auto_conciliados_mes_count,
-                sum(case when estado = ? then 1 else 0 end) as por_revisar_count',
+                'coalesce(sum(case when status in (?, ?) and payment_date >= ? then amount_cents else 0 end), 0) as collected_month_cents,
+                coalesce(sum(case when status in (?, ?) and payment_date between ? and ? then amount_cents else 0 end), 0) as collected_prev_month_cents,
+                coalesce(sum(case when status in (?, ?) and payment_date >= ? then amount_cents else 0 end), 0) as reconciled_today_cents,
+                sum(case when status in (?, ?) and payment_date >= ? then 1 else 0 end) as month_payments_count,
+                sum(case when status = ? and payment_date >= ? then 1 else 0 end) as auto_reconciled_month_count,
+                sum(case when status = ? then 1 else 0 end) as pending_review_count',
                 [
-                    $auto, $asignado, $startOfMonth,
-                    $auto, $asignado, $startOfPrevMonth, $endOfPrevMonth,
-                    $auto, $asignado, $startOfToday,
-                    $auto, $asignado, $startOfMonth,
+                    $auto, $assigned, $startOfMonth,
+                    $auto, $assigned, $startOfPrevMonth, $endOfPrevMonth,
+                    $auto, $assigned, $startOfToday,
+                    $auto, $assigned, $startOfMonth,
                     $auto, $startOfMonth,
-                    $enRevision,
+                    $inReview,
                 ]
             )
             ->first();
 
-        $deudasKpi = Deuda::query()
+        $debtsKpi = Debt::query()
             ->selectRaw(
-                'coalesce(sum(case when estado in (?, ?, ?) then saldo_pendiente_cents else 0 end), 0) as pendiente_cobro_cents,
-                coalesce(sum(case when estado in (?, ?, ?) and vencimiento < ? then saldo_pendiente_cents else 0 end), 0) as vencido_cents,
-                sum(case when estado in (?, ?, ?) and vencimiento < ? then 1 else 0 end) as vencidas_count,
-                coalesce(sum(case when estado in (?, ?, ?) and vencimiento >= ? then saldo_pendiente_cents else 0 end), 0) as al_dia_cents,
-                sum(case when estado in (?, ?, ?) and vencimiento >= ? then 1 else 0 end) as al_dia_count,
-                coalesce(sum(case when estado in (?, ?, ?) and vencimiento < ? and vencimiento >= ? then saldo_pendiente_cents else 0 end), 0) as mora_1_15_cents,
-                sum(case when estado in (?, ?, ?) and vencimiento < ? and vencimiento >= ? then 1 else 0 end) as mora_1_15_count,
-                coalesce(sum(case when estado in (?, ?, ?) and vencimiento < ? and vencimiento >= ? then saldo_pendiente_cents else 0 end), 0) as mora_16_30_cents,
-                sum(case when estado in (?, ?, ?) and vencimiento < ? and vencimiento >= ? then 1 else 0 end) as mora_16_30_count,
-                coalesce(sum(case when estado in (?, ?, ?) and vencimiento < ? then saldo_pendiente_cents else 0 end), 0) as mora_30_plus_cents,
-                sum(case when estado in (?, ?, ?) and vencimiento < ? then 1 else 0 end) as mora_30_plus_count',
+                'coalesce(sum(case when status in (?, ?, ?) then pending_balance_cents else 0 end), 0) as pending_collection_cents,
+                coalesce(sum(case when status in (?, ?, ?) and due_date < ? then pending_balance_cents else 0 end), 0) as overdue_cents,
+                sum(case when status in (?, ?, ?) and due_date < ? then 1 else 0 end) as overdue_count,
+                coalesce(sum(case when status in (?, ?, ?) and due_date >= ? then pending_balance_cents else 0 end), 0) as current_cents,
+                sum(case when status in (?, ?, ?) and due_date >= ? then 1 else 0 end) as current_count,
+                coalesce(sum(case when status in (?, ?, ?) and due_date < ? and due_date >= ? then pending_balance_cents else 0 end), 0) as overdue_1_15_cents,
+                sum(case when status in (?, ?, ?) and due_date < ? and due_date >= ? then 1 else 0 end) as overdue_1_15_count,
+                coalesce(sum(case when status in (?, ?, ?) and due_date < ? and due_date >= ? then pending_balance_cents else 0 end), 0) as overdue_16_30_cents,
+                sum(case when status in (?, ?, ?) and due_date < ? and due_date >= ? then 1 else 0 end) as overdue_16_30_count,
+                coalesce(sum(case when status in (?, ?, ?) and due_date < ? then pending_balance_cents else 0 end), 0) as overdue_30_plus_cents,
+                sum(case when status in (?, ?, ?) and due_date < ? then 1 else 0 end) as overdue_30_plus_count',
                 [
-                    $pendiente, $parcial, $enVerificacion,
-                    $pendiente, $parcial, $enVerificacion, $todayDate,
-                    $pendiente, $parcial, $enVerificacion, $todayDate,
-                    $pendiente, $parcial, $enVerificacion, $todayDate,
-                    $pendiente, $parcial, $enVerificacion, $todayDate,
-                    $pendiente, $parcial, $enVerificacion, $todayDate, $d15,
-                    $pendiente, $parcial, $enVerificacion, $todayDate, $d15,
-                    $pendiente, $parcial, $enVerificacion, $d15, $d30,
-                    $pendiente, $parcial, $enVerificacion, $d15, $d30,
-                    $pendiente, $parcial, $enVerificacion, $d30,
-                    $pendiente, $parcial, $enVerificacion, $d30,
+                    $pending, $partial, $underReview,
+                    $pending, $partial, $underReview, $todayDate,
+                    $pending, $partial, $underReview, $todayDate,
+                    $pending, $partial, $underReview, $todayDate,
+                    $pending, $partial, $underReview, $todayDate,
+                    $pending, $partial, $underReview, $todayDate, $d15,
+                    $pending, $partial, $underReview, $todayDate, $d15,
+                    $pending, $partial, $underReview, $d15, $d30,
+                    $pending, $partial, $underReview, $d15, $d30,
+                    $pending, $partial, $underReview, $d30,
+                    $pending, $partial, $underReview, $d30,
                 ]
             )
             ->first();
 
         $aging = [
             [
-                'tramo' => 'Al día',
-                'monto_cents' => (int) ($deudasKpi->al_dia_cents ?? 0),
-                'cantidad' => (int) ($deudasKpi->al_dia_count ?? 0),
+                'bucket' => 'Al día',
+                'amount_cents' => (int) ($debtsKpi->current_cents ?? 0),
+                'count' => (int) ($debtsKpi->current_count ?? 0),
                 'color' => '#059669',
             ],
             [
-                'tramo' => '1–15 días',
-                'monto_cents' => (int) ($deudasKpi->mora_1_15_cents ?? 0),
-                'cantidad' => (int) ($deudasKpi->mora_1_15_count ?? 0),
+                'bucket' => '1–15 días',
+                'amount_cents' => (int) ($debtsKpi->overdue_1_15_cents ?? 0),
+                'count' => (int) ($debtsKpi->overdue_1_15_count ?? 0),
                 'color' => '#d97706',
             ],
             [
-                'tramo' => '16–30 días',
-                'monto_cents' => (int) ($deudasKpi->mora_16_30_cents ?? 0),
-                'cantidad' => (int) ($deudasKpi->mora_16_30_count ?? 0),
+                'bucket' => '16–30 días',
+                'amount_cents' => (int) ($debtsKpi->overdue_16_30_cents ?? 0),
+                'count' => (int) ($debtsKpi->overdue_16_30_count ?? 0),
                 'color' => '#ea580c',
             ],
             [
-                'tramo' => '+30 días',
-                'monto_cents' => (int) ($deudasKpi->mora_30_plus_cents ?? 0),
-                'cantidad' => (int) ($deudasKpi->mora_30_plus_count ?? 0),
+                'bucket' => '+30 días',
+                'amount_cents' => (int) ($debtsKpi->overdue_30_plus_cents ?? 0),
+                'count' => (int) ($debtsKpi->overdue_30_plus_count ?? 0),
                 'color' => '#dc2626',
             ],
         ];
 
-        $topMorosos = Deuda::query()
-            ->join('clientes', 'clientes.id', '=', 'deudas.cliente_id')
-            ->whereIn('deudas.estado', [$pendiente, $parcial, $enVerificacion])
-            ->whereDate('deudas.vencimiento', '<', $todayDate)
+        $topDelinquents = Debt::query()
+            ->join('clients', 'clients.id', '=', 'debts.client_id')
+            ->whereIn('debts.status', [$pending, $partial, $underReview])
+            ->whereDate('debts.due_date', '<', $todayDate)
             ->selectRaw(
-                'clientes.id as cliente_id,
-                clientes.nombre_completo,
-                clientes.telefono,
-                count(deudas.id) as cuotas_vencidas,
-                coalesce(sum(deudas.saldo_pendiente_cents), 0) as deuda_vencida_cents'
+                'clients.id as client_id,
+                clients.full_name,
+                clients.phone,
+                count(debts.id) as overdue_debts_count,
+                coalesce(sum(debts.pending_balance_cents), 0) as overdue_debt_cents'
             )
-            ->groupBy('clientes.id', 'clientes.nombre_completo', 'clientes.telefono')
-            ->orderByDesc('deuda_vencida_cents')
+            ->groupBy('clients.id', 'clients.full_name', 'clients.phone')
+            ->orderByDesc('overdue_debt_cents')
             ->limit(5)
             ->get()
             ->map(fn ($row): array => [
-                'cliente_id' => (int) $row->cliente_id,
-                'nombre_completo' => (string) $row->nombre_completo,
-                'telefono' => $row->telefono,
-                'cuotas_vencidas' => (int) $row->cuotas_vencidas,
-                'deuda_vencida_cents' => (int) $row->deuda_vencida_cents,
+                'client_id' => (string) $row->client_id,
+                'full_name' => (string) $row->full_name,
+                'phone' => $row->phone,
+                'overdue_debts_count' => (int) $row->overdue_debts_count,
+                'overdue_debt_cents' => (int) $row->overdue_debt_cents,
             ]);
 
         $dailyTotals = $this->aggregateDailyPayments($startOf14Days, $tz);
 
-        $serieDiaria = [];
+        $dailySeries = [];
         for ($i = 13; $i >= 0; $i--) {
             $day = $now->subDays($i);
             $dayKey = $day->format('Y-m-d');
-            $bucket = $dailyTotals[$dayKey] ?? ['monto_cents' => 0, 'cantidad' => 0];
+            $bucket = $dailyTotals[$dayKey] ?? ['amount_cents' => 0, 'count' => 0];
 
-            $serieDiaria[] = [
-                'fecha' => $dayKey,
-                'etiqueta' => $day->format('d/m'),
-                'monto_cents' => $bucket['monto_cents'],
-                'cantidad' => $bucket['cantidad'],
+            $dailySeries[] = [
+                'date' => $dayKey,
+                'label' => $day->format('d/m'),
+                'amount_cents' => $bucket['amount_cents'],
+                'count' => $bucket['count'],
             ];
         }
 
-        $ultimosPagos = PagoRecibido::query()
-            ->with(['cuentaReceptora:id,nombre', 'deuda.cliente:id,nombre_completo'])
-            ->orderByDesc('fecha_pago')
+        $recentPayments = ReceivedPayment::query()
+            ->with(['receivingAccount:id,name', 'debt.client:id,full_name'])
+            ->orderByDesc('payment_date')
             ->limit(8)
             ->get()
-            ->map(fn (PagoRecibido $pago): array => [
-                'id' => $pago->id,
-                'pagador_raw' => $pago->pagador_raw ?? 'Sin identificar',
-                'monto_cents' => $pago->monto_cents ?? 0,
-                'proveedor' => $pago->proveedor,
-                'cuenta_nombre' => $pago->cuentaReceptora?->nombre ?? 'Sin cuenta',
-                'cliente_nombre' => $pago->deuda?->cliente?->nombre_completo,
-                'estado' => $pago->estado->value,
-                'motivo_revision' => $pago->motivo_revision?->value,
-                'fecha_pago' => $pago->fecha_pago->setTimezone($tz)->toIso8601String(),
+            ->map(fn (ReceivedPayment $payment): array => [
+                'id' => $payment->id,
+                'payer_raw' => $payment->payer_raw ?? 'Sin identificar',
+                'amount_cents' => $payment->amount_cents ?? 0,
+                'provider' => $payment->provider,
+                'account_name' => $payment->receivingAccount?->name ?? 'Sin cuenta',
+                'client_name' => $payment->debt?->client?->full_name,
+                'status' => $payment->status->value,
+                'review_reason' => $payment->review_reason?->value,
+                'payment_date' => $payment->payment_date->setTimezone($tz)->toIso8601String(),
             ]);
 
-        $totalesPorCuenta = PagoRecibido::query()
+        $totalsByAccount = ReceivedPayment::query()
             ->selectRaw(
-                'cuenta_receptora_id,
-                coalesce(sum(case when fecha_pago >= ? then monto_cents else 0 end), 0) as total_hoy_cents,
-                coalesce(sum(monto_cents), 0) as total_mes_cents,
-                count(*) as cantidad_mes',
+                'receiving_account_id,
+                coalesce(sum(case when payment_date >= ? then amount_cents else 0 end), 0) as today_total_cents,
+                coalesce(sum(amount_cents), 0) as month_total_cents,
+                count(*) as month_count',
                 [$startOfToday]
             )
-            ->whereIn('estado', [PagoEstado::AutoConciliado, PagoEstado::Asignado])
-            ->where('fecha_pago', '>=', $startOfMonth)
-            ->groupBy('cuenta_receptora_id')
+            ->whereIn('status', [PaymentStatus::AutoReconciled, PaymentStatus::Assigned])
+            ->where('payment_date', '>=', $startOfMonth)
+            ->groupBy('receiving_account_id')
             ->get()
-            ->keyBy('cuenta_receptora_id');
+            ->keyBy('receiving_account_id');
 
-        $cuentas = CuentaReceptora::query()
-            ->where('activo', true)
-            ->orderBy('nombre')
-            ->get(['id', 'nombre', 'proveedor', 'identificador'])
-            ->map(function (CuentaReceptora $cuenta) use ($totalesPorCuenta): array {
-                $stats = $totalesPorCuenta->get($cuenta->id);
+        $accounts = ReceivingAccount::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'provider', 'identifier'])
+            ->map(function (ReceivingAccount $account) use ($totalsByAccount): array {
+                $stats = $totalsByAccount->get($account->id);
 
                 return [
-                    'id' => $cuenta->id,
-                    'nombre' => $cuenta->nombre,
-                    'proveedor' => $cuenta->proveedor,
-                    'identificador' => $cuenta->identificador,
-                    'total_hoy_cents' => (int) ($stats->total_hoy_cents ?? 0),
-                    'total_mes_cents' => (int) ($stats->total_mes_cents ?? 0),
-                    'cantidad_mes' => (int) ($stats->cantidad_mes ?? 0),
+                    'id' => $account->id,
+                    'name' => $account->name,
+                    'provider' => $account->provider,
+                    'identifier' => $account->identifier,
+                    'today_total_cents' => (int) ($stats->today_total_cents ?? 0),
+                    'month_total_cents' => (int) ($stats->month_total_cents ?? 0),
+                    'month_count' => (int) ($stats->month_count ?? 0),
                 ];
             });
 
-        $dispositivos = Dispositivo::query()
-            ->with('cuentaReceptora:id,nombre')
-            ->orderBy('nombre')
+        $devices = Device::query()
+            ->with('receivingAccount:id,name')
+            ->orderBy('name')
             ->get()
-            ->map(function (Dispositivo $dispositivo) use ($now, $tz): array {
-                $ultimoPing = $dispositivo->ultimo_ping_at?->setTimezone($tz);
-                $minutosSinPing = $ultimoPing ? (int) $ultimoPing->diffInMinutes($now) : null;
+            ->map(function (Device $device) use ($now, $tz): array {
+                $lastPing = $device->last_ping_at?->setTimezone($tz);
+                $minutesSincePing = $lastPing ? (int) $lastPing->diffInMinutes($now) : null;
 
-                $salud = 'inactivo';
-                if ($dispositivo->activo && $minutosSinPing !== null) {
-                    if ($minutosSinPing <= 30) {
-                        $salud = 'activo';
-                    } elseif ($minutosSinPing <= 180) {
-                        $salud = 'alerta';
+                $health = 'inactive';
+                if ($device->is_active && $minutesSincePing !== null) {
+                    if ($minutesSincePing <= 30) {
+                        $health = 'active';
+                    } elseif ($minutesSincePing <= 180) {
+                        $health = 'warning';
                     } else {
-                        $salud = 'sin_senal';
+                        $health = 'offline';
                     }
                 }
 
                 return [
-                    'id' => $dispositivo->id,
-                    'nombre' => $dispositivo->nombre,
-                    'cuenta_nombre' => $dispositivo->cuentaReceptora?->nombre ?? 'Sin cuenta',
-                    'activo' => $dispositivo->activo,
-                    'salud' => $salud,
-                    'minutos_sin_ping' => $minutosSinPing,
-                    'ultimo_ping_at' => $ultimoPing?->toIso8601String(),
+                    'id' => $device->id,
+                    'name' => $device->name,
+                    'account_name' => $device->receivingAccount?->name ?? 'Sin cuenta',
+                    'is_active' => $device->is_active,
+                    'health' => $health,
+                    'minutes_since_ping' => $minutesSincePing,
+                    'last_ping_at' => $lastPing?->toIso8601String(),
                 ];
             });
 
-        $pendienteCents = (int) ($deudasKpi->pendiente_cobro_cents ?? 0);
-        $vencidoCents = (int) ($deudasKpi->vencido_cents ?? 0);
-        $morosidadPct = $pendienteCents > 0 ? (int) round(($vencidoCents / $pendienteCents) * 100) : 0;
+        $pendingCents = (int) ($debtsKpi->pending_collection_cents ?? 0);
+        $overdueCents = (int) ($debtsKpi->overdue_cents ?? 0);
+        $delinquencyPct = $pendingCents > 0 ? (int) round(($overdueCents / $pendingCents) * 100) : 0;
+
+        $company = auth()->user()?->company_id
+            ? Company::query()->find(auth()->user()->company_id)
+            : null;
+
+        $todayAttention = [
+            'pending_vouchers' => PortalVoucher::query()->where('status', 'pending')->count(),
+            'payments_in_review' => (int) ($paymentsKpi->pending_review_count ?? 0),
+            'promises_due_today' => PaymentPromise::query()
+                ->where('status', 'active')
+                ->whereDate('due_date', '<=', $todayDate)
+                ->count(),
+            'open_tickets' => SupportTicket::query()
+                ->whereIn('status', ['open', 'in_progress'])
+                ->count(),
+        ];
+
+        $onboarding = [
+            'has_account' => $accounts->count() > 0,
+            'has_device' => $devices->count() > 0,
+            'has_clients' => Client::query()->exists(),
+            'has_brand' => (bool) (
+                $company?->logo_path ||
+                $company?->support_whatsapp ||
+                ($company?->portal_color && $company->portal_color !== '#09090b')
+            ),
+        ];
 
         return Inertia::render('Dashboard/Index', [
             'kpis' => [
-                'cobrado_mes_cents' => (int) ($pagosKpi->cobrado_mes_cents ?? 0),
-                'cobrado_mes_anterior_cents' => (int) ($pagosKpi->cobrado_mes_anterior_cents ?? 0),
-                'pendiente_cobro_cents' => $pendienteCents,
-                'vencido_cents' => $vencidoCents,
-                'morosidad_pct' => $morosidadPct,
-                'por_revisar_count' => (int) ($pagosKpi->por_revisar_count ?? 0),
-                'conciliado_hoy_cents' => (int) ($pagosKpi->conciliado_hoy_cents ?? 0),
-                'pagos_mes_count' => (int) ($pagosKpi->pagos_mes_count ?? 0),
-                'auto_conciliados_mes_count' => (int) ($pagosKpi->auto_conciliados_mes_count ?? 0),
-                'vencidas_count' => (int) ($deudasKpi->vencidas_count ?? 0),
+                'collected_month_cents' => (int) ($paymentsKpi->collected_month_cents ?? 0),
+                'collected_prev_month_cents' => (int) ($paymentsKpi->collected_prev_month_cents ?? 0),
+                'pending_collection_cents' => $pendingCents,
+                'overdue_cents' => $overdueCents,
+                'delinquency_pct' => $delinquencyPct,
+                'pending_review_count' => (int) ($paymentsKpi->pending_review_count ?? 0),
+                'reconciled_today_cents' => (int) ($paymentsKpi->reconciled_today_cents ?? 0),
+                'month_payments_count' => (int) ($paymentsKpi->month_payments_count ?? 0),
+                'auto_reconciled_month_count' => (int) ($paymentsKpi->auto_reconciled_month_count ?? 0),
+                'overdue_count' => (int) ($debtsKpi->overdue_count ?? 0),
             ],
+            'todayAttention' => $todayAttention,
+            'onboarding' => $onboarding,
             'aging' => $aging,
-            'topMorosos' => $topMorosos,
-            'serieDiaria' => $serieDiaria,
-            'ultimosPagos' => $ultimosPagos,
-            'cuentas' => $cuentas,
-            'dispositivos' => $dispositivos,
+            'topDelinquents' => $topDelinquents,
+            'dailySeries' => $dailySeries,
+            'recentPayments' => $recentPayments,
+            'accounts' => $accounts,
+            'devices' => $devices,
         ]);
     }
 
     private function aggregateDailyPayments(CarbonImmutable $startOf14Days, string $tz): array
     {
         if (DB::getDriverName() === 'pgsql') {
-            $rows = PagoRecibido::query()
+            $rows = ReceivedPayment::query()
                 ->selectRaw(
-                    "to_char(fecha_pago at time zone 'America/Lima', 'YYYY-MM-DD') as dia,
-                    coalesce(sum(monto_cents), 0) as monto_cents,
-                    count(*) as cantidad"
+                    "to_char(payment_date at time zone 'America/Lima', 'YYYY-MM-DD') as day,
+                    coalesce(sum(amount_cents), 0) as amount_cents,
+                    count(*) as count"
                 )
-                ->whereIn('estado', [PagoEstado::AutoConciliado, PagoEstado::Asignado])
-                ->where('fecha_pago', '>=', $startOf14Days)
-                ->groupBy('dia')
+                ->whereIn('status', [PaymentStatus::AutoReconciled, PaymentStatus::Assigned])
+                ->where('payment_date', '>=', $startOf14Days)
+                ->groupBy('day')
                 ->get();
 
             $result = [];
             foreach ($rows as $row) {
-                $result[(string) $row->dia] = [
-                    'monto_cents' => (int) $row->monto_cents,
-                    'cantidad' => (int) $row->cantidad,
+                $result[(string) $row->day] = [
+                    'amount_cents' => (int) $row->amount_cents,
+                    'count' => (int) $row->count,
                 ];
             }
 
@@ -281,18 +315,18 @@ class DashboardController extends Controller
         }
 
         $result = [];
-        PagoRecibido::query()
-            ->whereIn('estado', [PagoEstado::AutoConciliado, PagoEstado::Asignado])
-            ->where('fecha_pago', '>=', $startOf14Days)
-            ->select(['monto_cents', 'fecha_pago'])
+        ReceivedPayment::query()
+            ->whereIn('status', [PaymentStatus::AutoReconciled, PaymentStatus::Assigned])
+            ->where('payment_date', '>=', $startOf14Days)
+            ->select(['amount_cents', 'payment_date'])
             ->cursor()
-            ->each(function (PagoRecibido $pago) use (&$result, $tz): void {
-                $dayKey = $pago->fecha_pago->setTimezone($tz)->format('Y-m-d');
+            ->each(function (ReceivedPayment $payment) use (&$result, $tz): void {
+                $dayKey = $payment->payment_date->setTimezone($tz)->format('Y-m-d');
                 if (! isset($result[$dayKey])) {
-                    $result[$dayKey] = ['monto_cents' => 0, 'cantidad' => 0];
+                    $result[$dayKey] = ['amount_cents' => 0, 'count' => 0];
                 }
-                $result[$dayKey]['monto_cents'] += (int) ($pago->monto_cents ?? 0);
-                $result[$dayKey]['cantidad']++;
+                $result[$dayKey]['amount_cents'] += (int) ($payment->amount_cents ?? 0);
+                $result[$dayKey]['count']++;
             });
 
         return $result;

@@ -2,439 +2,439 @@
 
 namespace App\Services\Reconciliation;
 
-use App\Enums\DeudaEstado;
-use App\Enums\HistorialAccion;
-use App\Enums\PagoEstado;
-use App\Models\Cliente;
-use App\Models\ClienteAlias;
-use App\Models\ConciliacionHistorial;
-use App\Models\Deuda;
-use App\Models\PagoAplicacion;
-use App\Models\PagoRecibido;
+use App\Enums\DebtStatus;
+use App\Enums\HistoryAction;
+use App\Enums\PaymentStatus;
+use App\Models\Client;
+use App\Models\ClientAlias;
+use App\Models\Debt;
+use App\Models\PaymentApplication;
+use App\Models\ReceivedPayment;
+use App\Models\ReconciliationHistory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class ReviewActionService
 {
-    public function asignarPago(string $pagoId, string $deudaId, string $userId, bool $guardarAlias = true): PagoRecibido
+    public function assignPayment(string $paymentId, string $debtId, string $userId, bool $saveAlias = true): ReceivedPayment
     {
-        return DB::transaction(function () use ($pagoId, $deudaId, $userId, $guardarAlias): PagoRecibido {
-            $pago = PagoRecibido::query()->lockForUpdate()->findOrFail($pagoId);
-            $deuda = Deuda::query()->lockForUpdate()->findOrFail($deudaId);
+        return DB::transaction(function () use ($paymentId, $debtId, $userId, $saveAlias): ReceivedPayment {
+            $payment = ReceivedPayment::query()->lockForUpdate()->findOrFail($paymentId);
+            $debt = Debt::query()->lockForUpdate()->findOrFail($debtId);
 
-            if ($pago->estado !== PagoEstado::EnRevision) {
+            if ($payment->status !== PaymentStatus::InReview) {
                 throw ValidationException::withMessages([
-                    'pago' => 'El pago ya no se encuentra en revision.',
+                    'payment' => 'El pago ya no se encuentra en revisión.',
                 ]);
             }
 
-            if (! in_array($deuda->estado, [DeudaEstado::Pendiente, DeudaEstado::ParcialmentePagada, DeudaEstado::EnVerificacion], true)) {
+            if (! in_array($debt->status, [DebtStatus::Pending, DebtStatus::PartiallyPaid, DebtStatus::UnderReview], true)) {
                 throw ValidationException::withMessages([
-                    'deuda_id' => 'La deuda seleccionada no esta disponible para asignacion.',
+                    'debt_id' => 'La deuda seleccionada no está disponible para asignación.',
                 ]);
             }
 
-            $estadoAnterior = [
-                'pago_estado' => $pago->estado->value,
-                'pago_deuda_id' => $pago->deuda_id,
-                'deuda_estado' => $deuda->estado->value,
-                'deuda_pago_asignado_id' => $deuda->pago_asignado_id,
-                'deuda_monto_pagado_cents' => $deuda->monto_pagado_cents,
-                'deuda_saldo_pendiente_cents' => $deuda->saldo_pendiente_cents,
+            $previousState = [
+                'payment_status' => $payment->status->value,
+                'payment_debt_id' => $payment->debt_id,
+                'debt_status' => $debt->status->value,
+                'debt_assigned_payment_id' => $debt->assigned_payment_id,
+                'debt_paid_amount_cents' => $debt->paid_amount_cents,
+                'debt_pending_balance_cents' => $debt->pending_balance_cents,
             ];
 
-            $montoPago = (int) ($pago->monto_cents ?? $deuda->saldo_pendiente_cents);
-            $saldoDeuda = $deuda->saldo_pendiente_cents > 0 ? $deuda->saldo_pendiente_cents : $deuda->monto_cents;
-            $montoAplicar = min($montoPago, $saldoDeuda);
-            $nuevoPagado = $deuda->monto_pagado_cents + $montoAplicar;
-            $nuevoSaldo = max(0, $deuda->monto_cents - $nuevoPagado);
-            $esParcial = $nuevoSaldo > 0 && $montoPago < $saldoDeuda;
+            $paymentAmount = (int) ($payment->amount_cents ?? $debt->pending_balance_cents);
+            $debtBalance = $debt->pending_balance_cents > 0 ? $debt->pending_balance_cents : $debt->amount_cents;
+            $appliedAmount = min($paymentAmount, $debtBalance);
+            $newPaid = $debt->paid_amount_cents + $appliedAmount;
+            $newBalance = max(0, $debt->amount_cents - $newPaid);
+            $isPartial = $newBalance > 0 && $paymentAmount < $debtBalance;
 
-            $deuda->forceFill([
-                'estado' => $esParcial ? DeudaEstado::ParcialmentePagada : DeudaEstado::Pagada,
-                'monto_pagado_cents' => $esParcial ? $nuevoPagado : $deuda->monto_cents,
-                'saldo_pendiente_cents' => $esParcial ? $nuevoSaldo : 0,
-                'pago_asignado_id' => $esParcial ? $deuda->pago_asignado_id : $pago->id,
-                'empate_pago_id' => null,
-                'pagada_at' => $esParcial ? null : $pago->fecha_pago,
+            $debt->forceFill([
+                'status' => $isPartial ? DebtStatus::PartiallyPaid : DebtStatus::Paid,
+                'paid_amount_cents' => $isPartial ? $newPaid : $debt->amount_cents,
+                'pending_balance_cents' => $isPartial ? $newBalance : 0,
+                'assigned_payment_id' => $isPartial ? $debt->assigned_payment_id : $payment->id,
+                'tie_payment_id' => null,
+                'paid_at' => $isPartial ? null : $payment->payment_date,
             ])->save();
 
-            Deuda::query()
-                ->where('empresa_id', $pago->empresa_id)
-                ->where('empate_pago_id', $pago->id)
-                ->where('id', '!=', $deuda->id)
+            Debt::query()
+                ->where('company_id', $payment->company_id)
+                ->where('tie_payment_id', $payment->id)
+                ->where('id', '!=', $debt->id)
                 ->update([
-                    'estado' => DeudaEstado::Pendiente->value,
-                    'empate_pago_id' => null,
+                    'status' => DebtStatus::Pending->value,
+                    'tie_payment_id' => null,
                     'updated_at' => now(),
                 ]);
 
-            $pago->forceFill([
-                'estado' => PagoEstado::Asignado,
-                'deuda_id' => $deuda->id,
-                'monto_aplicado_cents' => $montoAplicar,
-                'monto_disponible_cents' => max(0, $montoPago - $montoAplicar),
-                'resuelto_por' => $userId,
-                'resuelto_at' => now(),
+            $payment->forceFill([
+                'status' => PaymentStatus::Assigned,
+                'debt_id' => $debt->id,
+                'applied_amount_cents' => $appliedAmount,
+                'available_amount_cents' => max(0, $paymentAmount - $appliedAmount),
+                'resolved_by' => $userId,
+                'resolved_at' => now(),
             ])->save();
 
-            PagoAplicacion::query()->create([
-                'empresa_id' => $pago->empresa_id,
-                'pago_recibido_id' => $pago->id,
-                'deuda_id' => $deuda->id,
-                'cliente_id' => $deuda->cliente_id,
-                'monto_aplicado_cents' => $montoAplicar,
-                'tipo' => 'aplicacion',
-                'usuario_id' => $userId,
-                'notas' => $esParcial ? 'Abono parcial desde bandeja de revision.' : 'Asignacion completa.',
+            PaymentApplication::query()->create([
+                'company_id' => $payment->company_id,
+                'received_payment_id' => $payment->id,
+                'debt_id' => $debt->id,
+                'client_id' => $debt->client_id,
+                'applied_amount_cents' => $appliedAmount,
+                'type' => 'application',
+                'user_id' => $userId,
+                'notes' => $isPartial ? 'Abono parcial desde bandeja de revisión.' : 'Asignación completa.',
             ]);
 
-            if ($guardarAlias && $pago->pagador_normalizado !== null && $pago->pagador_normalizado !== '') {
-                ClienteAlias::query()->firstOrCreate(
+            if ($saveAlias && $payment->payer_normalized !== null && $payment->payer_normalized !== '') {
+                ClientAlias::query()->firstOrCreate(
                     [
-                        'empresa_id' => $pago->empresa_id,
-                        'cliente_id' => $deuda->cliente_id,
-                        'alias_normalizado' => $pago->pagador_normalizado,
+                        'company_id' => $payment->company_id,
+                        'client_id' => $debt->client_id,
+                        'normalized_alias' => $payment->payer_normalized,
                     ],
                     [
-                        'alias_original' => $pago->pagador_raw ?? $pago->pagador_normalizado,
-                        'origen' => 'asignacion',
+                        'raw_alias' => $payment->payer_raw ?? $payment->payer_normalized,
+                        'source' => 'assignment',
                         'created_by' => $userId,
                     ]
                 );
             }
 
-            ConciliacionHistorial::query()->create([
-                'empresa_id' => $pago->empresa_id,
-                'pago_recibido_id' => $pago->id,
-                'deuda_id' => $deuda->id,
-                'usuario_id' => $userId,
-                'accion' => $esParcial ? HistorialAccion::AplicarParcial : HistorialAccion::AsignarManual,
-                'motivo' => $esParcial
+            ReconciliationHistory::query()->create([
+                'company_id' => $payment->company_id,
+                'received_payment_id' => $payment->id,
+                'debt_id' => $debt->id,
+                'user_id' => $userId,
+                'action' => $isPartial ? HistoryAction::PartialApplied : HistoryAction::ManuallyAssigned,
+                'reason' => $isPartial
                     ? 'Abono parcial aplicado manualmente.'
-                    : ($guardarAlias ? 'Asignacion manual con guardado de alias.' : 'Asignacion manual.'),
-                'estado_anterior' => $estadoAnterior,
-                'estado_nuevo' => [
-                    'pago_estado' => PagoEstado::Asignado->value,
-                    'pago_deuda_id' => $deuda->id,
-                    'deuda_estado' => $deuda->estado->value,
-                    'monto_aplicado_cents' => $montoAplicar,
-                    'saldo_pendiente_cents' => $deuda->saldo_pendiente_cents,
+                    : ($saveAlias ? 'Asignación manual con guardado de alias.' : 'Asignación manual.'),
+                'previous_state' => $previousState,
+                'new_state' => [
+                    'payment_status' => PaymentStatus::Assigned->value,
+                    'payment_debt_id' => $debt->id,
+                    'debt_status' => $debt->status->value,
+                    'applied_amount_cents' => $appliedAmount,
+                    'pending_balance_cents' => $debt->pending_balance_cents,
                 ],
             ]);
 
-            return $pago->fresh(['deuda.cliente', 'cuentaReceptora']);
+            return $payment->fresh(['debt.client', 'receivingAccount']);
         });
     }
 
-    public function aplicarPagoMultiple(
-        string $pagoId,
-        array $aplicaciones,
+    public function applyMultiplePayments(
+        string $paymentId,
+        array $applications,
         string $userId,
-        bool $guardarAlias = true,
-        bool $enviarExcedenteASaldoFavor = true,
-    ): PagoRecibido {
+        bool $saveAlias = true,
+        bool $sendExcessToCredit = true,
+    ): ReceivedPayment {
         return DB::transaction(function () use (
-            $pagoId,
-            $aplicaciones,
+            $paymentId,
+            $applications,
             $userId,
-            $guardarAlias,
-            $enviarExcedenteASaldoFavor
-        ): PagoRecibido {
-            $pago = PagoRecibido::query()->lockForUpdate()->findOrFail($pagoId);
+            $saveAlias,
+            $sendExcessToCredit
+        ): ReceivedPayment {
+            $payment = ReceivedPayment::query()->lockForUpdate()->findOrFail($paymentId);
 
-            if ($pago->estado !== PagoEstado::EnRevision) {
+            if ($payment->status !== PaymentStatus::InReview) {
                 throw ValidationException::withMessages([
-                    'pago' => 'El pago ya no se encuentra en revision.',
+                    'payment' => 'El pago ya no se encuentra en revisión.',
                 ]);
             }
 
-            $montoTotalPago = (int) ($pago->monto_cents ?? 0);
-            if ($montoTotalPago <= 0) {
+            $totalPaymentAmount = (int) ($payment->amount_cents ?? 0);
+            if ($totalPaymentAmount <= 0) {
                 throw ValidationException::withMessages([
-                    'pago' => 'El pago no tiene un monto valido para distribuir.',
+                    'payment' => 'El pago no tiene un monto válido para distribuir.',
                 ]);
             }
 
-            $sumaSolicitada = 0;
-            foreach ($aplicaciones as $item) {
-                $sumaSolicitada += (int) $item['monto_cents'];
+            $requestedSum = 0;
+            foreach ($applications as $item) {
+                $requestedSum += (int) $item['amount_cents'];
             }
 
-            if ($sumaSolicitada <= 0 || $sumaSolicitada > $montoTotalPago) {
+            if ($requestedSum <= 0 || $requestedSum > $totalPaymentAmount) {
                 throw ValidationException::withMessages([
-                    'aplicaciones' => 'La suma distribuida debe ser mayor a cero y no superar el monto del pago.',
+                    'applications' => 'La suma distribuida debe ser mayor a cero y no superar el monto del pago.',
                 ]);
             }
 
-            $firstDeudaId = null;
-            $firstClienteId = null;
-            $detalleAplicado = [];
+            $firstDebtId = null;
+            $firstClientId = null;
+            $appliedDetails = [];
 
-            foreach ($aplicaciones as $item) {
-                $deuda = Deuda::query()->lockForUpdate()->findOrFail((string) $item['deuda_id']);
-                $montoAplicar = (int) $item['monto_cents'];
+            foreach ($applications as $item) {
+                $debt = Debt::query()->lockForUpdate()->findOrFail((string) $item['debt_id']);
+                $amountToApply = (int) $item['amount_cents'];
 
-                if (! in_array($deuda->estado, [DeudaEstado::Pendiente, DeudaEstado::ParcialmentePagada, DeudaEstado::EnVerificacion], true)) {
+                if (! in_array($debt->status, [DebtStatus::Pending, DebtStatus::PartiallyPaid, DebtStatus::UnderReview], true)) {
                     throw ValidationException::withMessages([
-                        'aplicaciones' => "La deuda #{$deuda->id} no esta disponible para aplicar pagos.",
+                        'applications' => "La deuda #{$debt->id} no está disponible para aplicar pagos.",
                     ]);
                 }
 
-                $saldoActual = $deuda->saldo_pendiente_cents > 0 ? $deuda->saldo_pendiente_cents : $deuda->monto_cents;
-                if ($montoAplicar > $saldoActual) {
+                $currentBalance = $debt->pending_balance_cents > 0 ? $debt->pending_balance_cents : $debt->amount_cents;
+                if ($amountToApply > $currentBalance) {
                     throw ValidationException::withMessages([
-                        'aplicaciones' => "El monto supera el saldo pendiente de {$deuda->concepto}.",
+                        'applications' => "El monto supera el saldo pendiente de {$debt->concept}.",
                     ]);
                 }
 
-                $nuevoPagado = $deuda->monto_pagado_cents + $montoAplicar;
-                $nuevoSaldo = max(0, $deuda->monto_cents - $nuevoPagado);
-                $liquidada = $nuevoSaldo === 0;
+                $newPaid = $debt->paid_amount_cents + $amountToApply;
+                $newBalance = max(0, $debt->amount_cents - $newPaid);
+                $settled = $newBalance === 0;
 
-                $deuda->forceFill([
-                    'estado' => $liquidada ? DeudaEstado::Pagada : DeudaEstado::ParcialmentePagada,
-                    'monto_pagado_cents' => $nuevoPagado,
-                    'saldo_pendiente_cents' => $nuevoSaldo,
-                    'empate_pago_id' => null,
-                    'pagada_at' => $liquidada ? $pago->fecha_pago : null,
+                $debt->forceFill([
+                    'status' => $settled ? DebtStatus::Paid : DebtStatus::PartiallyPaid,
+                    'paid_amount_cents' => $newPaid,
+                    'pending_balance_cents' => $newBalance,
+                    'tie_payment_id' => null,
+                    'paid_at' => $settled ? $payment->payment_date : null,
                 ])->save();
 
-                PagoAplicacion::query()->create([
-                    'empresa_id' => $pago->empresa_id,
-                    'pago_recibido_id' => $pago->id,
-                    'deuda_id' => $deuda->id,
-                    'cliente_id' => $deuda->cliente_id,
-                    'monto_aplicado_cents' => $montoAplicar,
-                    'tipo' => 'aplicacion',
-                    'usuario_id' => $userId,
-                    'notas' => 'Distribucion multiple o parcial.',
+                PaymentApplication::query()->create([
+                    'company_id' => $payment->company_id,
+                    'received_payment_id' => $payment->id,
+                    'debt_id' => $debt->id,
+                    'client_id' => $debt->client_id,
+                    'applied_amount_cents' => $amountToApply,
+                    'type' => 'application',
+                    'user_id' => $userId,
+                    'notes' => 'Distribución múltiple o parcial.',
                 ]);
 
-                if ($firstDeudaId === null) {
-                    $firstDeudaId = $deuda->id;
-                    $firstClienteId = $deuda->cliente_id;
+                if ($firstDebtId === null) {
+                    $firstDebtId = $debt->id;
+                    $firstClientId = $debt->client_id;
                 }
 
-                $detalleAplicado[] = [
-                    'deuda_id' => $deuda->id,
-                    'monto_cents' => $montoAplicar,
-                    'saldo_restante_cents' => $nuevoSaldo,
+                $appliedDetails[] = [
+                    'debt_id' => $debt->id,
+                    'amount_cents' => $amountToApply,
+                    'remaining_balance_cents' => $newBalance,
                 ];
             }
 
-            $excedente = $montoTotalPago - $sumaSolicitada;
-            $saldoFavorAplicado = 0;
+            $excess = $totalPaymentAmount - $requestedSum;
+            $creditApplied = 0;
 
-            if ($excedente > 0 && $enviarExcedenteASaldoFavor && $firstClienteId !== null) {
-                $cliente = Cliente::query()->lockForUpdate()->find($firstClienteId);
-                if ($cliente !== null) {
-                    $cliente->increment('saldo_favor_cents', $excedente);
-                    $saldoFavorAplicado = $excedente;
+            if ($excess > 0 && $sendExcessToCredit && $firstClientId !== null) {
+                $client = Client::query()->lockForUpdate()->find($firstClientId);
+                if ($client !== null) {
+                    $client->increment('credit_balance_cents', $excess);
+                    $creditApplied = $excess;
 
-                    PagoAplicacion::query()->create([
-                        'empresa_id' => $pago->empresa_id,
-                        'pago_recibido_id' => $pago->id,
-                        'deuda_id' => null,
-                        'cliente_id' => $cliente->id,
-                        'monto_aplicado_cents' => $excedente,
-                        'tipo' => 'saldo_favor',
-                        'usuario_id' => $userId,
-                        'notas' => 'Excedente acreditado como saldo a favor del cliente.',
+                    PaymentApplication::query()->create([
+                        'company_id' => $payment->company_id,
+                        'received_payment_id' => $payment->id,
+                        'debt_id' => null,
+                        'client_id' => $client->id,
+                        'applied_amount_cents' => $excess,
+                        'type' => 'credit_balance',
+                        'user_id' => $userId,
+                        'notes' => 'Excedente acreditado como saldo a favor del cliente.',
                     ]);
                 }
             }
 
-            Deuda::query()
-                ->where('empresa_id', $pago->empresa_id)
-                ->where('empate_pago_id', $pago->id)
+            Debt::query()
+                ->where('company_id', $payment->company_id)
+                ->where('tie_payment_id', $payment->id)
                 ->update([
-                    'estado' => DeudaEstado::Pendiente->value,
-                    'empate_pago_id' => null,
+                    'status' => DebtStatus::Pending->value,
+                    'tie_payment_id' => null,
                     'updated_at' => now(),
                 ]);
 
-            $pago->forceFill([
-                'estado' => PagoEstado::Asignado,
-                'deuda_id' => $firstDeudaId,
-                'monto_aplicado_cents' => $sumaSolicitada + $saldoFavorAplicado,
-                'monto_disponible_cents' => max(0, $montoTotalPago - $sumaSolicitada - $saldoFavorAplicado),
-                'resuelto_por' => $userId,
-                'resuelto_at' => now(),
+            $payment->forceFill([
+                'status' => PaymentStatus::Assigned,
+                'debt_id' => $firstDebtId,
+                'applied_amount_cents' => $requestedSum + $creditApplied,
+                'available_amount_cents' => max(0, $totalPaymentAmount - $requestedSum - $creditApplied),
+                'resolved_by' => $userId,
+                'resolved_at' => now(),
             ])->save();
 
-            if ($guardarAlias && $firstClienteId !== null && $pago->pagador_normalizado !== null && $pago->pagador_normalizado !== '') {
-                ClienteAlias::query()->firstOrCreate(
+            if ($saveAlias && $firstClientId !== null && $payment->payer_normalized !== null && $payment->payer_normalized !== '') {
+                ClientAlias::query()->firstOrCreate(
                     [
-                        'empresa_id' => $pago->empresa_id,
-                        'cliente_id' => $firstClienteId,
-                        'alias_normalizado' => $pago->pagador_normalizado,
+                        'company_id' => $payment->company_id,
+                        'client_id' => $firstClientId,
+                        'normalized_alias' => $payment->payer_normalized,
                     ],
                     [
-                        'alias_original' => $pago->pagador_raw ?? $pago->pagador_normalizado,
-                        'origen' => 'asignacion',
+                        'raw_alias' => $payment->payer_raw ?? $payment->payer_normalized,
+                        'source' => 'assignment',
                         'created_by' => $userId,
                     ]
                 );
             }
 
-            ConciliacionHistorial::query()->create([
-                'empresa_id' => $pago->empresa_id,
-                'pago_recibido_id' => $pago->id,
-                'deuda_id' => $firstDeudaId,
-                'usuario_id' => $userId,
-                'accion' => count($detalleAplicado) > 1 ? HistorialAccion::AplicarMultiple : HistorialAccion::AplicarParcial,
-                'motivo' => 'Distribucion manual en libro mayor N:M.',
-                'estado_anterior' => ['pago_estado' => PagoEstado::EnRevision->value],
-                'estado_nuevo' => [
-                    'pago_estado' => PagoEstado::Asignado->value,
-                    'aplicaciones' => $detalleAplicado,
-                    'saldo_favor_cents' => $saldoFavorAplicado,
+            ReconciliationHistory::query()->create([
+                'company_id' => $payment->company_id,
+                'received_payment_id' => $payment->id,
+                'debt_id' => $firstDebtId,
+                'user_id' => $userId,
+                'action' => count($appliedDetails) > 1 ? HistoryAction::MultipleApplied : HistoryAction::PartialApplied,
+                'reason' => 'Distribución manual en libro mayor N:M.',
+                'previous_state' => ['payment_status' => PaymentStatus::InReview->value],
+                'new_state' => [
+                    'payment_status' => PaymentStatus::Assigned->value,
+                    'applications' => $appliedDetails,
+                    'credit_balance_cents' => $creditApplied,
                 ],
             ]);
 
-            return $pago->fresh(['deuda.cliente', 'cuentaReceptora', 'aplicaciones']);
+            return $payment->fresh(['debt.client', 'receivingAccount', 'applications']);
         });
     }
 
-    public function ignorarPago(string $pagoId, string $userId, string $motivo): PagoRecibido
+    public function ignorePayment(string $paymentId, string $userId, string $reason): ReceivedPayment
     {
-        return DB::transaction(function () use ($pagoId, $userId, $motivo): PagoRecibido {
-            $pago = PagoRecibido::query()->lockForUpdate()->findOrFail($pagoId);
+        return DB::transaction(function () use ($paymentId, $userId, $reason): ReceivedPayment {
+            $payment = ReceivedPayment::query()->lockForUpdate()->findOrFail($paymentId);
 
-            if ($pago->estado !== PagoEstado::EnRevision) {
+            if ($payment->status !== PaymentStatus::InReview) {
                 throw ValidationException::withMessages([
-                    'pago' => 'El pago ya no se encuentra en revision.',
+                    'payment' => 'El pago ya no se encuentra en revisión.',
                 ]);
             }
 
-            $estadoAnterior = [
-                'pago_estado' => $pago->estado->value,
-                'motivo_revision' => $pago->motivo_revision?->value,
+            $previousState = [
+                'payment_status' => $payment->status->value,
+                'review_reason' => $payment->review_reason?->value,
             ];
 
-            Deuda::query()
-                ->where('empresa_id', $pago->empresa_id)
-                ->where('empate_pago_id', $pago->id)
+            Debt::query()
+                ->where('company_id', $payment->company_id)
+                ->where('tie_payment_id', $payment->id)
                 ->update([
-                    'estado' => DeudaEstado::Pendiente->value,
-                    'empate_pago_id' => null,
+                    'status' => DebtStatus::Pending->value,
+                    'tie_payment_id' => null,
                     'updated_at' => now(),
                 ]);
 
-            $pago->forceFill([
-                'estado' => PagoEstado::Ignorado,
-                'resuelto_por' => $userId,
-                'resuelto_at' => now(),
+            $payment->forceFill([
+                'status' => PaymentStatus::Ignored,
+                'resolved_by' => $userId,
+                'resolved_at' => now(),
             ])->save();
 
-            ConciliacionHistorial::query()->create([
-                'empresa_id' => $pago->empresa_id,
-                'pago_recibido_id' => $pago->id,
-                'deuda_id' => null,
-                'usuario_id' => $userId,
-                'accion' => HistorialAccion::Ignorar,
-                'motivo' => $motivo,
-                'estado_anterior' => $estadoAnterior,
-                'estado_nuevo' => [
-                    'pago_estado' => PagoEstado::Ignorado->value,
+            ReconciliationHistory::query()->create([
+                'company_id' => $payment->company_id,
+                'received_payment_id' => $payment->id,
+                'debt_id' => null,
+                'user_id' => $userId,
+                'action' => HistoryAction::Ignored,
+                'reason' => $reason,
+                'previous_state' => $previousState,
+                'new_state' => [
+                    'payment_status' => PaymentStatus::Ignored->value,
                 ],
             ]);
 
-            return $pago->fresh(['cuentaReceptora']);
+            return $payment->fresh(['receivingAccount']);
         });
     }
 
-    public function deshacerPago(string $pagoId, string $userId, ?string $motivo = null): PagoRecibido
+    public function undoPayment(string $paymentId, string $userId, ?string $reason = null): ReceivedPayment
     {
-        return DB::transaction(function () use ($pagoId, $userId, $motivo): PagoRecibido {
-            $pago = PagoRecibido::query()->lockForUpdate()->findOrFail($pagoId);
+        return DB::transaction(function () use ($paymentId, $userId, $reason): ReceivedPayment {
+            $payment = ReceivedPayment::query()->lockForUpdate()->findOrFail($paymentId);
 
-            if ($pago->estado === PagoEstado::EnRevision) {
+            if ($payment->status === PaymentStatus::InReview) {
                 throw ValidationException::withMessages([
-                    'pago' => 'El pago ya esta en revision.',
+                    'payment' => 'El pago ya está en revisión.',
                 ]);
             }
 
-            $estadoAnterior = [
-                'pago_estado' => $pago->estado->value,
-                'pago_deuda_id' => $pago->deuda_id,
+            $previousState = [
+                'payment_status' => $payment->status->value,
+                'payment_debt_id' => $payment->debt_id,
             ];
 
-            $deudaId = $pago->deuda_id;
+            $debtId = $payment->debt_id;
 
-            $aplicaciones = PagoAplicacion::query()
-                ->where('pago_recibido_id', $pago->id)
-                ->whereIn('tipo', ['aplicacion', 'saldo_favor'])
+            $applications = PaymentApplication::query()
+                ->where('received_payment_id', $payment->id)
+                ->whereIn('type', ['application', 'credit_balance'])
                 ->get();
 
-            if ($aplicaciones->isNotEmpty()) {
-                foreach ($aplicaciones as $aplicacion) {
-                    if ($aplicacion->tipo === 'aplicacion' && $aplicacion->deuda_id !== null) {
-                        $deuda = Deuda::query()->lockForUpdate()->find($aplicacion->deuda_id);
-                        if ($deuda !== null) {
-                            $nuevoPagado = max(0, $deuda->monto_pagado_cents - $aplicacion->monto_aplicado_cents);
-                            $nuevoSaldo = max(0, $deuda->monto_cents - $nuevoPagado);
+            if ($applications->isNotEmpty()) {
+                foreach ($applications as $application) {
+                    if ($application->type === 'application' && $application->debt_id !== null) {
+                        $debt = Debt::query()->lockForUpdate()->find($application->debt_id);
+                        if ($debt !== null) {
+                            $newPaid = max(0, $debt->paid_amount_cents - $application->applied_amount_cents);
+                            $newBalance = max(0, $debt->amount_cents - $newPaid);
 
-                            $deuda->forceFill([
-                                'estado' => $nuevoPagado > 0 ? DeudaEstado::ParcialmentePagada : DeudaEstado::Pendiente,
-                                'monto_pagado_cents' => $nuevoPagado,
-                                'saldo_pendiente_cents' => $nuevoSaldo,
-                                'pago_asignado_id' => $deuda->pago_asignado_id === $pago->id ? null : $deuda->pago_asignado_id,
-                                'pagada_at' => null,
+                            $debt->forceFill([
+                                'status' => $newPaid > 0 ? DebtStatus::PartiallyPaid : DebtStatus::Pending,
+                                'paid_amount_cents' => $newPaid,
+                                'pending_balance_cents' => $newBalance,
+                                'assigned_payment_id' => $debt->assigned_payment_id === $payment->id ? null : $debt->assigned_payment_id,
+                                'paid_at' => null,
                             ])->save();
                         }
-                    } elseif ($aplicacion->tipo === 'saldo_favor' && $aplicacion->cliente_id !== null) {
-                        $cliente = Cliente::query()->lockForUpdate()->find($aplicacion->cliente_id);
-                        if ($cliente !== null) {
-                            $cliente->forceFill([
-                                'saldo_favor_cents' => max(0, $cliente->saldo_favor_cents - $aplicacion->monto_aplicado_cents),
+                    } elseif ($application->type === 'credit_balance' && $application->client_id !== null) {
+                        $client = Client::query()->lockForUpdate()->find($application->client_id);
+                        if ($client !== null) {
+                            $client->forceFill([
+                                'credit_balance_cents' => max(0, $client->credit_balance_cents - $application->applied_amount_cents),
                             ])->save();
                         }
                     }
 
-                    $aplicacion->forceFill(['tipo' => 'reversion'])->save();
+                    $application->forceFill(['type' => 'reversal'])->save();
                 }
-            } elseif (in_array($pago->estado, [PagoEstado::Asignado, PagoEstado::AutoConciliado], true) && $deudaId !== null) {
-                $deuda = Deuda::query()->lockForUpdate()->find($deudaId);
+            } elseif (in_array($payment->status, [PaymentStatus::Assigned, PaymentStatus::AutoReconciled], true) && $debtId !== null) {
+                $debt = Debt::query()->lockForUpdate()->find($debtId);
 
-                if ($deuda !== null) {
-                    $estadoAnterior['deuda_estado'] = $deuda->estado->value;
-                    $deuda->forceFill([
-                        'estado' => DeudaEstado::Pendiente,
-                        'monto_pagado_cents' => 0,
-                        'saldo_pendiente_cents' => $deuda->monto_cents,
-                        'pago_asignado_id' => null,
-                        'pagada_at' => null,
+                if ($debt !== null) {
+                    $previousState['debt_status'] = $debt->status->value;
+                    $debt->forceFill([
+                        'status' => DebtStatus::Pending,
+                        'paid_amount_cents' => 0,
+                        'pending_balance_cents' => $debt->amount_cents,
+                        'assigned_payment_id' => null,
+                        'paid_at' => null,
                     ])->save();
                 }
             }
 
-            $pago->forceFill([
-                'estado' => PagoEstado::EnRevision,
-                'deuda_id' => null,
-                'monto_aplicado_cents' => 0,
-                'monto_disponible_cents' => (int) ($pago->monto_cents ?? 0),
-                'resuelto_por' => null,
-                'resuelto_at' => null,
+            $payment->forceFill([
+                'status' => PaymentStatus::InReview,
+                'debt_id' => null,
+                'applied_amount_cents' => 0,
+                'available_amount_cents' => (int) ($payment->amount_cents ?? 0),
+                'resolved_by' => null,
+                'resolved_at' => null,
             ])->save();
 
-            ConciliacionHistorial::query()->create([
-                'empresa_id' => $pago->empresa_id,
-                'pago_recibido_id' => $pago->id,
-                'deuda_id' => $deudaId,
-                'usuario_id' => $userId,
-                'accion' => HistorialAccion::Deshacer,
-                'motivo' => $motivo ?? 'Reversion manual desde bandeja de revision.',
-                'estado_anterior' => $estadoAnterior,
-                'estado_nuevo' => [
-                    'pago_estado' => PagoEstado::EnRevision->value,
-                    'pago_deuda_id' => null,
-                    'deuda_estado' => $deudaId !== null ? DeudaEstado::Pendiente->value : null,
+            ReconciliationHistory::query()->create([
+                'company_id' => $payment->company_id,
+                'received_payment_id' => $payment->id,
+                'debt_id' => $debtId,
+                'user_id' => $userId,
+                'action' => HistoryAction::Reverted,
+                'reason' => $reason ?? 'Reversión manual desde bandeja de revisión.',
+                'previous_state' => $previousState,
+                'new_state' => [
+                    'payment_status' => PaymentStatus::InReview->value,
+                    'payment_debt_id' => null,
+                    'debt_status' => $debtId !== null ? DebtStatus::Pending->value : null,
                 ],
             ]);
 
-            return $pago->fresh(['cuentaReceptora']);
+            return $payment->fresh(['receivingAccount']);
         });
     }
 }

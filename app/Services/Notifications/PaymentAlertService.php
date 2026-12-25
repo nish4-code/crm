@@ -2,8 +2,8 @@
 
 namespace App\Services\Notifications;
 
-use App\Models\AuditoriaEvento;
-use App\Models\ConfiguracionAlerta;
+use App\Models\AlertSetting;
+use App\Models\AuditEvent;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -11,82 +11,82 @@ use Throwable;
 
 final class PaymentAlertService
 {
-    public function notifyPaymentEvent(string $empresaId, string $evento, array $datos): void
+    public function notifyPaymentEvent(string $companyId, string $event, array $data): void
     {
-        $config = ConfiguracionAlerta::withoutGlobalScope('empresa')
-            ->where('empresa_id', $empresaId)
+        $config = AlertSetting::withoutGlobalScope('company')
+            ->where('company_id', $companyId)
             ->first();
 
         if ($config === null) {
             return;
         }
 
-        $eventosActivos = $config->eventos ?? [];
-        if (! in_array($evento, $eventosActivos, true)) {
+        $activeEvents = $config->events ?? [];
+        if (! in_array($event, $activeEvents, true)) {
             return;
         }
 
-        $asunto = $this->buildSubject($evento, $datos);
-        $cuerpo = $this->buildBody($evento, $datos);
+        $subject = $this->buildSubject($event, $data);
+        $body = $this->buildBody($event, $data);
 
-        $canalesEnviados = [];
+        $sentChannels = [];
 
-        if ($config->correo_habilitado) {
-            $destinatarios = $this->resolveEmailRecipients($config);
-            if ($destinatarios !== []) {
+        if ($config->email_enabled) {
+            $recipients = $this->resolveEmailRecipients($config);
+            if ($recipients !== []) {
                 try {
-                    Mail::raw($cuerpo, function ($message) use ($destinatarios, $asunto, $config): void {
-                        $message->to($destinatarios)->subject($asunto);
-                        if ($config->correo_remitente_email) {
+                    Mail::raw($body, function ($message) use ($recipients, $subject, $config): void {
+                        $message->to($recipients)->subject($subject);
+                        if ($config->sender_email) {
                             $message->from(
-                                $config->correo_remitente_email,
-                                $config->correo_remitente_nombre ?: 'Kobra'
+                                $config->sender_email,
+                                $config->sender_name ?: 'Kobra'
                             );
                         }
                     });
-                    $canalesEnviados[] = 'correo';
+                    $sentChannels[] = 'email';
                 } catch (Throwable) {
                 }
             }
         }
 
-        if ($config->telegram_habilitado && $config->telegram_bot_token && $config->telegram_chat_id) {
-            if ($this->sendTelegramMessage($config->telegram_bot_token, $config->telegram_chat_id, $asunto."\n\n".$cuerpo)['ok']) {
-                $canalesEnviados[] = 'telegram';
+        if ($config->telegram_enabled && $config->telegram_bot_token && $config->telegram_chat_id) {
+            if ($this->sendTelegramMessage($config->telegram_bot_token, $config->telegram_chat_id, $subject."\n\n".$body)['ok']) {
+                $sentChannels[] = 'telegram';
             }
         }
 
-        if ($canalesEnviados !== []) {
-            AuditoriaEvento::withoutGlobalScope('empresa')->create([
-                'empresa_id' => $empresaId,
-                'usuario_id' => null,
-                'evento' => 'alerta.enviada',
+        if ($sentChannels !== []) {
+            AuditEvent::withoutGlobalScope('company')->create([
+                'company_id' => $companyId,
+                'user_id' => null,
+                'event' => 'alert.sent',
                 'metadata' => [
-                    'evento_origen' => $evento,
-                    'canales' => $canalesEnviados,
-                    'asunto' => $asunto,
+                    'source_event' => $event,
+                    'channels' => $sentChannels,
+                    'subject' => $subject,
                 ],
                 'created_at' => now(),
             ]);
         }
     }
 
-    public function resolveEmailRecipients(ConfiguracionAlerta $config): array
+    public function resolveEmailRecipients(AlertSetting $config): array
     {
         $emails = [];
 
-        $userIds = array_values(array_filter(array_map('strval', $config->usuarios_destinatarios ?? [])));
+        $userIds = array_values(array_filter(array_map('strval', $config->recipient_user_ids ?? [])));
         if ($userIds !== []) {
             $userEmails = User::query()
-                ->where('empresa_id', $config->empresa_id)
-                ->where('activo', true)
+                ->where('company_id', $config->company_id)
+                ->where('is_active', true)
                 ->whereIn('id', $userIds)
                 ->pluck('email')
                 ->all();
             $emails = array_merge($emails, $userEmails);
         }
 
-        foreach ($config->correos_adicionales ?? [] as $extra) {
+        foreach ($config->extra_emails ?? [] as $extra) {
             $clean = strtolower(trim((string) $extra));
             if ($clean !== '' && filter_var($clean, FILTER_VALIDATE_EMAIL)) {
                 $emails[] = $clean;
@@ -96,22 +96,22 @@ final class PaymentAlertService
         return array_values(array_unique($emails));
     }
 
-    public function sendTestEmail(ConfiguracionAlerta $config, string $fallbackEmail): array
+    public function sendTestEmail(AlertSetting $config, string $fallbackEmail): array
     {
-        $destinatarios = $this->resolveEmailRecipients($config);
-        if ($destinatarios === []) {
-            $destinatarios = [$fallbackEmail];
+        $recipients = $this->resolveEmailRecipients($config);
+        if ($recipients === []) {
+            $recipients = [$fallbackEmail];
         }
 
         try {
             Mail::raw(
                 "Esta es una alerta de prueba desde Kobra.\n\nLos avisos de pagos registrados se enviarán a estos destinatarios.",
-                function ($message) use ($destinatarios, $config): void {
-                    $message->to($destinatarios)->subject('Kobra · Prueba de alertas por correo');
-                    if ($config->correo_remitente_email) {
+                function ($message) use ($recipients, $config): void {
+                    $message->to($recipients)->subject('Kobra · Prueba de alertas por correo');
+                    if ($config->sender_email) {
                         $message->from(
-                            $config->correo_remitente_email,
-                            $config->correo_remitente_nombre ?: 'Kobra'
+                            $config->sender_email,
+                            $config->sender_name ?: 'Kobra'
                         );
                     }
                 }
@@ -119,7 +119,7 @@ final class PaymentAlertService
 
             return [
                 'ok' => true,
-                'message' => 'Correo de prueba enviado a '.count($destinatarios).' destinatario(s).',
+                'message' => 'Correo de prueba enviado a '.count($recipients).' destinatario(s).',
             ];
         } catch (Throwable $exception) {
             return [
@@ -153,27 +153,27 @@ final class PaymentAlertService
         }
     }
 
-    private function buildSubject(string $evento, array $datos): string
+    private function buildSubject(string $event, array $data): string
     {
-        $monto = (string) ($datos['monto'] ?? 'S/ 0.00');
+        $amount = (string) ($data['amount'] ?? 'S/ 0.00');
 
-        return match ($evento) {
-            'pago.auto_conciliado' => "Kobra · Pago auto-conciliado por {$monto}",
-            'pago.en_revision' => "Kobra · Nuevo pago por revisar ({$monto})",
-            'pago.manual' => "Kobra · Pago manual registrado ({$monto})",
-            default => "Kobra · Movimiento de pago ({$monto})",
+        return match ($event) {
+            'payment.auto_reconciled' => "Kobra · Pago auto-conciliado por {$amount}",
+            'payment.in_review' => "Kobra · Nuevo pago por revisar ({$amount})",
+            'payment.manual' => "Kobra · Pago manual registrado ({$amount})",
+            default => "Kobra · Movimiento de pago ({$amount})",
         };
     }
 
-    private function buildBody(string $evento, array $datos): string
+    private function buildBody(string $event, array $data): string
     {
         $lines = [
             'Notificación automática de Kobra',
-            'Evento: '.$evento,
-            'Monto: '.($datos['monto'] ?? '-'),
-            'Pagador / Cliente: '.($datos['pagador'] ?? '-'),
-            'Canal / Cuenta: '.($datos['canal'] ?? '-'),
-            'Concepto: '.($datos['concepto'] ?? '-'),
+            'Evento: '.$event,
+            'Monto: '.($data['amount'] ?? '-'),
+            'Pagador / Cliente: '.($data['payer'] ?? '-'),
+            'Canal / Cuenta: '.($data['channel'] ?? '-'),
+            'Concepto: '.($data['concept'] ?? '-'),
             'Fecha: '.now('America/Lima')->format('d/m/Y H:i'),
         ];
 

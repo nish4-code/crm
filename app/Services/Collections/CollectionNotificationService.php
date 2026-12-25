@@ -2,50 +2,52 @@
 
 namespace App\Services\Collections;
 
-use App\Models\Cliente;
-use App\Models\Deuda;
-use App\Models\NotificacionCobranza;
+use App\Models\Client;
+use App\Models\CollectionNotification;
+use App\Models\Debt;
 use App\Support\MoneyParser;
 
 final class CollectionNotificationService
 {
-    public function renderTemplate(string $cuerpo, Cliente $cliente, ?Deuda $deuda, string $portalBaseUrl): string
+    public function renderTemplate(string $body, Client $client, ?Debt $debt, string $portalBaseUrl): string
     {
-        $monto = $deuda ? MoneyParser::formatCents($deuda->saldo_pendiente_cents > 0 ? $deuda->saldo_pendiente_cents : $deuda->monto_cents) : 'S/ 0.00';
-        $vencimiento = $deuda ? $deuda->vencimiento->format('d/m/Y') : '-';
-        $concepto = $deuda?->concepto ?? 'Estado de cuenta';
-        $portalUrl = rtrim($portalBaseUrl, '/').'/portal/'.$cliente->portal_token;
+        $amount = $debt
+            ? MoneyParser::formatCents($debt->pending_balance_cents > 0 ? $debt->pending_balance_cents : $debt->amount_cents)
+            : 'S/ 0.00';
+        $dueDate = $debt ? $debt->due_date->format('d/m/Y') : '-';
+        $concept = $debt?->concept ?? 'Estado de cuenta';
+        $portalUrl = rtrim($portalBaseUrl, '/').'/portal/'.$client->portal_token;
 
-        return strtr($cuerpo, [
-            '{cliente}' => $cliente->nombre_completo,
-            '{concepto}' => $concepto,
-            '{monto}' => $monto,
-            '{vencimiento}' => $vencimiento,
+        return strtr($body, [
+            '{cliente}' => $client->full_name,
+            '{concepto}' => $concept,
+            '{monto}' => $amount,
+            '{vencimiento}' => $dueDate,
             '{portal_url}' => $portalUrl,
         ]);
     }
 
     public function dispatch(
-        Cliente $cliente,
-        ?Deuda $deuda,
-        string $canal,
-        string $mensaje,
+        Client $client,
+        ?Debt $debt,
+        string $channel,
+        string $message,
         ?string $userId = null,
-    ): NotificacionCobranza {
-        $destino = $canal === 'email'
-            ? ($cliente->notas ?: 'sin-correo')
-            : ($cliente->telefono ?: 'sin-telefono');
+    ): CollectionNotification {
+        $destination = $channel === 'email'
+            ? ($client->notes ?: 'sin-correo')
+            : ($client->phone ?: 'sin-telefono');
 
-        return NotificacionCobranza::query()->create([
-            'empresa_id' => $cliente->empresa_id,
-            'cliente_id' => $cliente->id,
-            'deuda_id' => $deuda?->id,
-            'canal' => $canal,
-            'destino' => $destino,
-            'mensaje' => $mensaje,
-            'estado' => 'enviada',
-            'respuesta_proveedor' => 'Registrado en bandeja omnicanal',
-            'enviada_at' => now(),
+        return CollectionNotification::query()->create([
+            'company_id' => $client->company_id,
+            'client_id' => $client->id,
+            'debt_id' => $debt?->id,
+            'channel' => $channel,
+            'destination' => $destination,
+            'message' => $message,
+            'status' => 'sent',
+            'provider_response' => 'Registrado en bandeja omnicanal',
+            'sent_at' => now(),
             'created_by' => $userId,
         ]);
     }

@@ -1,5 +1,5 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { Building2, Plus, Power } from 'lucide-react';
+import { Building2, LayoutGrid, Plus, Power, Search, Smartphone, Table as TableIcon, Users } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import { DataTableShell, TableEmptyRow, getRowNumber, useTableSelection } from '@/components/DataTableShell';
@@ -7,6 +7,7 @@ import { FormField, errorRing, useClientValidation } from '@/components/FormFiel
 import { v } from '@/lib/validation';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { SharedProps } from '@/types';
 import {
@@ -37,59 +38,60 @@ import {
     TableRow,
 } from '@/components/ui/table';
 
-interface EmpresaTenant {
+interface CompanyTenant {
     id: string;
-    nombre: string;
+    name: string;
     slug: string;
-    ruc: string | null;
-    plan_saas: string;
-    limite_clientes: number;
-    limite_dispositivos: number;
-    activo: boolean;
+    tax_id: string | null;
+    saas_plan: string;
+    client_limit: number;
+    device_limit: number;
+    is_active: boolean;
     users_count: number;
-    clientes_count: number;
-    dispositivos_count: number;
+    clients_count: number;
+    devices_count: number;
 }
 
-export default function SuperadminIndex({ empresas }: { empresas: EmpresaTenant[] }) {
+export default function SuperadminIndex({ companies }: { companies: CompanyTenant[] }) {
     const { props } = usePage<SharedProps>();
-    const currentEmpresaId = props.auth.user?.empresa_id ?? null;
+    const currentCompanyId = props.auth.user?.company_id ?? null;
+    const [viewMode, setViewMode] = useState<'tarjetas' | 'tabla'>('tarjetas');
     const [open, setOpen] = useState(false);
     const [search, setSearch] = useState('');
-    const [estadoFilter, setEstadoFilter] = useState('todas');
+    const [statusFilter, setStatusFilter] = useState('all');
 
-    const filteredEmpresas = useMemo(() => {
+    const filteredCompanies = useMemo(() => {
         const term = search.trim().toLowerCase();
-        return empresas.filter((e) => {
-            if (estadoFilter === 'activas' && !e.activo) return false;
-            if (estadoFilter === 'suspendidas' && e.activo) return false;
+        return companies.filter((c) => {
+            if (statusFilter === 'active' && !c.is_active) return false;
+            if (statusFilter === 'suspended' && c.is_active) return false;
             if (!term) return true;
             return (
-                e.nombre.toLowerCase().includes(term) ||
-                e.slug.toLowerCase().includes(term) ||
-                (e.ruc ?? '').toLowerCase().includes(term)
+                c.name.toLowerCase().includes(term) ||
+                c.slug.toLowerCase().includes(term) ||
+                (c.tax_id ?? '').toLowerCase().includes(term)
             );
         });
-    }, [empresas, search, estadoFilter]);
+    }, [companies, search, statusFilter]);
 
-    const selection = useTableSelection(filteredEmpresas.map((e) => e.id));
+    const selection = useTableSelection(filteredCompanies.map((c) => c.id));
 
     const form = useForm({
-        nombre: '',
-        ruc: '',
-        plan_saas: 'profesional',
-        limite_clientes: '10000',
-        limite_dispositivos: '10',
+        name: '',
+        tax_id: '',
+        saas_plan: 'professional',
+        client_limit: '10000',
+        device_limit: '10',
         admin_name: '',
         admin_email: '',
         admin_password: '',
     });
 
     const validation = useClientValidation<typeof form.data>({
-        nombre: [v.required('Ingresa la razón social o nombre.'), v.minLength(3)],
-        ruc: [v.dniOrRuc()],
-        limite_clientes: [v.required('Indica el límite de clientes.'), v.integerRange(10, 1000000)],
-        limite_dispositivos: [v.required('Indica el límite de dispositivos.'), v.integerRange(1, 500)],
+        name: [v.required('Ingresa la razón social o nombre.'), v.minLength(3)],
+        tax_id: [v.dniOrRuc()],
+        client_limit: [v.required('Indica el límite de clientes.'), v.integerRange(10, 1000000)],
+        device_limit: [v.required('Indica el límite de dispositivos.'), v.integerRange(1, 500)],
         admin_name: [v.required('Ingresa el nombre del administrador.'), v.minLength(3)],
         admin_email: [v.required('Ingresa el correo del administrador.'), v.email()],
         admin_password: [v.required('Ingresa la contraseña inicial.'), v.minLength(8)],
@@ -98,9 +100,9 @@ export default function SuperadminIndex({ empresas }: { empresas: EmpresaTenant[
     const handleSubmit = (event: FormEvent) => {
         event.preventDefault();
         if (!validation.validate(form.data)) return;
-        form.post('/superadmin/empresas', {
+        form.post('/superadmin/companies', {
             onSuccess: () => {
-                form.reset('nombre', 'ruc', 'admin_name', 'admin_email', 'admin_password');
+                form.reset('name', 'tax_id', 'admin_name', 'admin_email', 'admin_password');
                 validation.clear();
                 setOpen(false);
             },
@@ -137,27 +139,27 @@ export default function SuperadminIndex({ empresas }: { empresas: EmpresaTenant[
                                         <FormField
                                             label="Razón social / Nombre"
                                             required
-                                            error={validation.getError('nombre', form.errors)}
+                                            error={validation.getError('name', form.errors)}
                                         >
                                             <Input
-                                                className={`bg-white ${errorRing(validation.getError('nombre', form.errors))}`}
-                                                value={form.data.nombre}
+                                                className={`bg-white ${errorRing(validation.getError('name', form.errors))}`}
+                                                value={form.data.name}
                                                 onChange={(e) => {
-                                                    form.setData('nombre', e.target.value);
-                                                    validation.validateField('nombre', e.target.value);
+                                                    form.setData('name', e.target.value);
+                                                    validation.validateField('name', e.target.value);
                                                 }}
                                             />
                                         </FormField>
                                         <FormField
                                             label="RUC (opcional)"
-                                            error={validation.getError('ruc', form.errors)}
+                                            error={validation.getError('tax_id', form.errors)}
                                         >
                                             <Input
-                                                className={`bg-white ${errorRing(validation.getError('ruc', form.errors))}`}
-                                                value={form.data.ruc}
+                                                className={`bg-white ${errorRing(validation.getError('tax_id', form.errors))}`}
+                                                value={form.data.tax_id}
                                                 onChange={(e) => {
-                                                    form.setData('ruc', e.target.value);
-                                                    validation.validateField('ruc', e.target.value);
+                                                    form.setData('tax_id', e.target.value);
+                                                    validation.validateField('tax_id', e.target.value);
                                                 }}
                                             />
                                         </FormField>
@@ -165,46 +167,46 @@ export default function SuperadminIndex({ empresas }: { empresas: EmpresaTenant[
                                     <div className="grid gap-3 sm:grid-cols-3">
                                         <FormField label="Plan">
                                             <Select
-                                                value={form.data.plan_saas}
-                                                onValueChange={(v) => form.setData('plan_saas', v)}
+                                                value={form.data.saas_plan}
+                                                onValueChange={(v) => form.setData('saas_plan', v)}
                                             >
                                                 <SelectTrigger className="bg-white">
                                                     <SelectValue />
                                                 </SelectTrigger>
                                                 <SelectContent>
-                                                    <SelectItem value="basico">Básico</SelectItem>
-                                                    <SelectItem value="profesional">Profesional</SelectItem>
-                                                    <SelectItem value="empresarial">Empresarial</SelectItem>
+                                                    <SelectItem value="basic">Básico</SelectItem>
+                                                    <SelectItem value="professional">Profesional</SelectItem>
+                                                    <SelectItem value="enterprise">Empresarial</SelectItem>
                                                 </SelectContent>
                                             </Select>
                                         </FormField>
                                         <FormField
                                             label="Límite clientes"
                                             required
-                                            error={validation.getError('limite_clientes', form.errors)}
+                                            error={validation.getError('client_limit', form.errors)}
                                         >
                                             <Input
                                                 type="number"
-                                                className={`bg-white ${errorRing(validation.getError('limite_clientes', form.errors))}`}
-                                                value={form.data.limite_clientes}
+                                                className={`bg-white ${errorRing(validation.getError('client_limit', form.errors))}`}
+                                                value={form.data.client_limit}
                                                 onChange={(e) => {
-                                                    form.setData('limite_clientes', e.target.value);
-                                                    validation.validateField('limite_clientes', e.target.value);
+                                                    form.setData('client_limit', e.target.value);
+                                                    validation.validateField('client_limit', e.target.value);
                                                 }}
                                             />
                                         </FormField>
                                         <FormField
                                             label="Límite disp."
                                             required
-                                            error={validation.getError('limite_dispositivos', form.errors)}
+                                            error={validation.getError('device_limit', form.errors)}
                                         >
                                             <Input
                                                 type="number"
-                                                className={`bg-white ${errorRing(validation.getError('limite_dispositivos', form.errors))}`}
-                                                value={form.data.limite_dispositivos}
+                                                className={`bg-white ${errorRing(validation.getError('device_limit', form.errors))}`}
+                                                value={form.data.device_limit}
                                                 onChange={(e) => {
-                                                    form.setData('limite_dispositivos', e.target.value);
-                                                    validation.validateField('limite_dispositivos', e.target.value);
+                                                    form.setData('device_limit', e.target.value);
+                                                    validation.validateField('device_limit', e.target.value);
                                                 }}
                                             />
                                         </FormField>
@@ -278,26 +280,207 @@ export default function SuperadminIndex({ empresas }: { empresas: EmpresaTenant[
         >
             <Head title="Kobra · Superadmin SaaS" />
 
-            <DataTableShell
-                filterOptions={[
-                    { value: 'todas', label: 'Todas', count: empresas.length },
-                    { value: 'activas', label: 'Activas', count: empresas.filter((e) => e.activo).length },
-                    {
-                        value: 'suspendidas',
-                        label: 'Suspendidas',
-                        count: empresas.filter((e) => !e.activo).length,
-                    },
-                ]}
-                activeFilter={estadoFilter}
-                onFilterChange={setEstadoFilter}
-                searchValue={search}
-                onSearchChange={setSearch}
-                searchPlaceholder="Buscar por empresa, slug o RUC..."
-                selectedCount={selection.selectedIds.length}
-                onClearSelection={selection.clearSelection}
-                totalCount={filteredEmpresas.length}
-                itemLabel="empresas"
-            >
+            <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-3.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {[
+                            { value: 'all', label: 'Todas', count: companies.length },
+                            { value: 'active', label: 'Activas', count: companies.filter((c) => c.is_active).length },
+                            {
+                                value: 'suspended',
+                                label: 'Suspendidas',
+                                count: companies.filter((c) => !c.is_active).length,
+                            },
+                        ].map((opt) => (
+                            <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => setStatusFilter(opt.value)}
+                                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                                    statusFilter === opt.value
+                                        ? 'bg-zinc-900 text-white'
+                                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900'
+                                }`}
+                            >
+                                <span>{opt.label}</span>
+                                <span
+                                    className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                                        statusFilter === opt.value
+                                            ? 'bg-white/20 text-white'
+                                            : 'bg-white text-zinc-600'
+                                    }`}
+                                >
+                                    {opt.count}
+                                </span>
+                            </button>
+                        ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <div className="relative w-full sm:w-56">
+                            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+                            <Input
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                                placeholder="Buscar por empresa, slug o RUC..."
+                                className="h-8 pl-8 text-xs"
+                            />
+                        </div>
+                        <div className="flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-0.5">
+                            <button
+                                type="button"
+                                onClick={() => setViewMode('tarjetas')}
+                                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                                    viewMode === 'tarjetas'
+                                        ? 'bg-zinc-900 text-white shadow-xs'
+                                        : 'text-zinc-600 hover:text-zinc-900'
+                                }`}
+                            >
+                                <LayoutGrid className="h-3.5 w-3.5" />
+                                Tarjetas
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setViewMode('tabla')}
+                                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                                    viewMode === 'tabla'
+                                        ? 'bg-zinc-900 text-white shadow-xs'
+                                        : 'text-zinc-600 hover:text-zinc-900'
+                                }`}
+                            >
+                                <TableIcon className="h-3.5 w-3.5" />
+                                Tabla
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                {viewMode === 'tarjetas' ? (
+                    filteredCompanies.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center rounded-xl border border-zinc-200 bg-white px-6 py-14 text-center">
+                            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-zinc-100 text-zinc-400">
+                                <Building2 className="h-6 w-6" />
+                            </div>
+                            <p className="mt-3 text-sm font-semibold text-zinc-900">No se encontraron empresas</p>
+                            <p className="mt-1 text-xs text-zinc-500">
+                                Ajusta el filtro o da de alta una nueva empresa cliente.
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                            {filteredCompanies.map((c) => {
+                                const pctClients =
+                                    c.client_limit > 0
+                                        ? Math.min(100, Math.round((c.clients_count / c.client_limit) * 100))
+                                        : 0;
+                                const pctDevices =
+                                    c.device_limit > 0
+                                        ? Math.min(100, Math.round((c.devices_count / c.device_limit) * 100))
+                                        : 0;
+                                const barColor = (pct: number) =>
+                                    pct >= 90 ? 'bg-red-600' : pct >= 75 ? 'bg-amber-500' : 'bg-zinc-900';
+
+                                return (
+                                    <Card
+                                        key={c.id}
+                                        className="border-zinc-200 bg-white transition-colors hover:border-zinc-300"
+                                    >
+                                        <CardContent className="space-y-4 p-4">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div className="flex min-w-0 items-center gap-3">
+                                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700">
+                                                        <Building2 className="h-5 w-5" />
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <p className="truncate text-sm font-semibold text-zinc-900">
+                                                            {c.name}
+                                                        </p>
+                                                        <p className="truncate text-xs text-zinc-500">
+                                                            {c.slug}
+                                                            {c.tax_id ? ` · RUC ${c.tax_id}` : ''}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                <Badge variant={c.is_active ? 'success' : 'destructive'}>
+                                                    {c.is_active ? 'Activa' : 'Suspendida'}
+                                                </Badge>
+                                            </div>
+
+                                            <div className="flex items-center justify-between text-xs">
+                                                <Badge variant="accent">Plan {c.saas_plan}</Badge>
+                                                <span className="inline-flex items-center gap-1 text-zinc-500 tabular-nums">
+                                                    <Users className="h-3.5 w-3.5" />
+                                                    {c.users_count} usuarios
+                                                </span>
+                                            </div>
+
+                                            <div className="space-y-2.5 rounded-lg border border-zinc-100 bg-zinc-50/70 p-3">
+                                                <div className="space-y-1">
+                                                    <div className="flex items-center justify-between text-xs">
+                                                        <span className="text-zinc-600">Clientes</span>
+                                                        <span className="font-semibold tabular-nums text-zinc-900">
+                                                            {c.clients_count} / {c.client_limit}
+                                                        </span>
+                                                    </div>
+                                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200">
+                                                        <div
+                                                            className={`h-full rounded-full ${barColor(pctClients)}`}
+                                                            style={{ width: `${pctClients}%` }}
+                                                        />
+                                                    </div>
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <div className="flex items-center justify-between text-xs">
+                                                        <span className="inline-flex items-center gap-1 text-zinc-600">
+                                                            <Smartphone className="h-3 w-3" />
+                                                            Dispositivos
+                                                        </span>
+                                                        <span className="font-semibold tabular-nums text-zinc-900">
+                                                            {c.devices_count} / {c.device_limit}
+                                                        </span>
+                                                    </div>
+                                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200">
+                                                        <div
+                                                            className={`h-full rounded-full ${barColor(pctDevices)}`}
+                                                            style={{ width: `${pctDevices}%` }}
+                                                        />
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <div className="flex items-center justify-end border-t border-zinc-100 pt-3">
+                                                {c.id === currentCompanyId ? (
+                                                    <Badge variant="outline">Empresa actual</Badge>
+                                                ) : (
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        onClick={() =>
+                                                            router.patch(
+                                                                `/superadmin/companies/${c.id}/toggle`,
+                                                                {},
+                                                                { preserveScroll: true }
+                                                            )
+                                                        }
+                                                    >
+                                                        <Power className="h-3.5 w-3.5" />
+                                                        {c.is_active ? 'Suspender empresa' : 'Reactivar empresa'}
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        </CardContent>
+                                    </Card>
+                                );
+                            })}
+                        </div>
+                    )
+                ) : (
+                <DataTableShell
+                    selectedCount={selection.selectedIds.length}
+                    onClearSelection={selection.clearSelection}
+                    totalCount={filteredCompanies.length}
+                    itemLabel="empresas"
+                >
                 <Table>
                     <TableHeader>
                         <TableRow>
@@ -319,7 +502,7 @@ export default function SuperadminIndex({ empresas }: { empresas: EmpresaTenant[
                         </TableRow>
                     </TableHeader>
                     <TableBody>
-                        {filteredEmpresas.length === 0 ? (
+                        {filteredCompanies.length === 0 ? (
                             <TableEmptyRow
                                 colSpan={9}
                                 icon={<Building2 className="h-7 w-7" />}
@@ -327,15 +510,15 @@ export default function SuperadminIndex({ empresas }: { empresas: EmpresaTenant[
                                 description="Ajusta el filtro o da de alta una nueva empresa cliente."
                             />
                         ) : (
-                            filteredEmpresas.map((e, index) => {
-                                const checked = selection.selectedIds.includes(e.id);
+                            filteredCompanies.map((c, index) => {
+                                const checked = selection.selectedIds.includes(c.id);
                                 return (
-                                <TableRow key={e.id} className={checked ? 'bg-zinc-100/70' : ''}>
+                                <TableRow key={c.id} className={checked ? 'bg-zinc-100/70' : ''}>
                                     <TableCell>
                                         <Checkbox
                                             checked={checked}
-                                            onCheckedChange={() => selection.toggleRow(e.id)}
-                                            aria-label={`Seleccionar empresa ${e.nombre}`}
+                                            onCheckedChange={() => selection.toggleRow(c.id)}
+                                            aria-label={`Seleccionar empresa ${c.name}`}
                                         />
                                     </TableCell>
                                     <TableCell className="text-xs tabular-nums text-zinc-400">
@@ -344,31 +527,31 @@ export default function SuperadminIndex({ empresas }: { empresas: EmpresaTenant[
                                     <TableCell>
                                         <p className="flex items-center gap-2 font-semibold text-zinc-900">
                                             <Building2 className="h-3.5 w-3.5 text-zinc-600" />
-                                            {e.nombre}
+                                            {c.name}
                                         </p>
                                         <p className="text-xs text-zinc-500">
-                                            {e.slug}{e.ruc ? ` · RUC ${e.ruc}` : ''}
+                                            {c.slug}{c.tax_id ? ` · RUC ${c.tax_id}` : ''}
                                         </p>
                                     </TableCell>
                                     <TableCell>
-                                        <Badge variant="accent">{e.plan_saas}</Badge>
+                                        <Badge variant="accent">{c.saas_plan}</Badge>
                                     </TableCell>
                                     <TableCell className="text-right text-xs tabular-nums">
-                                        {e.clientes_count} / {e.limite_clientes}
+                                        {c.clients_count} / {c.client_limit}
                                     </TableCell>
                                     <TableCell className="text-right text-xs tabular-nums">
-                                        {e.dispositivos_count} / {e.limite_dispositivos}
+                                        {c.devices_count} / {c.device_limit}
                                     </TableCell>
                                     <TableCell className="text-right text-xs tabular-nums">
-                                        {e.users_count}
+                                        {c.users_count}
                                     </TableCell>
                                     <TableCell>
-                                        <Badge variant={e.activo ? 'success' : 'destructive'}>
-                                            {e.activo ? 'Activa' : 'Suspendida'}
+                                        <Badge variant={c.is_active ? 'success' : 'destructive'}>
+                                            {c.is_active ? 'Activa' : 'Suspendida'}
                                         </Badge>
                                     </TableCell>
                                     <TableCell className="text-right">
-                                        {e.id === currentEmpresaId ? (
+                                        {c.id === currentCompanyId ? (
                                             <Badge variant="outline">Empresa actual</Badge>
                                         ) : (
                                             <Button
@@ -376,11 +559,11 @@ export default function SuperadminIndex({ empresas }: { empresas: EmpresaTenant[
                                                 size="sm"
                                                 variant="outline"
                                                 onClick={() =>
-                                                    router.patch(`/superadmin/empresas/${e.id}/toggle`, {}, { preserveScroll: true })
+                                                    router.patch(`/superadmin/companies/${c.id}/toggle`, {}, { preserveScroll: true })
                                                 }
                                             >
                                                 <Power className="h-3.5 w-3.5" />
-                                                {e.activo ? 'Suspender' : 'Reactivar'}
+                                                {c.is_active ? 'Suspender' : 'Reactivar'}
                                             </Button>
                                         )}
                                     </TableCell>
@@ -390,7 +573,9 @@ export default function SuperadminIndex({ empresas }: { empresas: EmpresaTenant[
                         )}
                     </TableBody>
                 </Table>
-            </DataTableShell>
+                </DataTableShell>
+                )}
+            </div>
         </AppLayout>
     );
 }

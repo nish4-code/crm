@@ -2,6 +2,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import {
     BarChart3,
     Building2,
+    Check,
     ChevronRight,
     ChevronsLeft,
     ChevronsRight,
@@ -9,6 +10,7 @@ import {
     LayoutDashboard,
     LogOut,
     Menu,
+    Palette,
     ReceiptText,
     Search,
     Settings,
@@ -22,6 +24,8 @@ import { Toaster, toast } from 'sonner';
 import { CommandPalette } from '@/components/CommandPalette';
 import { NotificationsBell } from '@/components/NotificationsBell';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { formatRoleLabel } from '@/lib/labels';
+import { PANEL_THEMES, applyDocumentTheme, type PanelThemeKey } from '@/lib/themes';
 import { cn } from '@/lib/utils';
 import type { SharedProps } from '@/types';
 
@@ -42,67 +46,67 @@ const primaryNav = [
     },
     {
         label: 'Conciliación',
-        href: '/revision',
-        matches: ['/revision'],
+        href: '/reconciliation',
+        matches: ['/reconciliation'],
         icon: Inbox,
         mobile: true,
         showBadge: true,
     },
     {
         label: 'Cartera',
-        href: '/deudas',
-        matches: ['/deudas', '/suscripciones', '/cobranza', '/caja', '/promesas', '/tickets'],
+        href: '/debts',
+        matches: ['/debts', '/subscriptions', '/collections', '/cash-register', '/promises', '/tickets'],
         icon: ReceiptText,
         mobile: true,
     },
     {
         label: 'Clientes',
-        href: '/clientes',
-        matches: ['/clientes'],
+        href: '/clients',
+        matches: ['/clients'],
         icon: Users,
         mobile: true,
     },
     {
         label: 'Reportes',
-        href: '/reportes',
-        matches: ['/reportes'],
+        href: '/reports',
+        matches: ['/reports'],
         icon: BarChart3,
         mobile: false,
     },
 ];
 
 function resolveBreadcrumb(url: string, title: string): Array<{ label: string; href?: string }> {
-    if (url.startsWith('/clientes/')) {
-        return [{ label: 'Clientes', href: '/clientes' }, { label: title }];
+    if (url.startsWith('/clients/')) {
+        return [{ label: 'Clientes', href: '/clients' }, { label: title }];
     }
-    if (url.startsWith('/deudas/')) {
-        return [{ label: 'Cartera', href: '/deudas' }, { label: title }];
+    if (url.startsWith('/debts/')) {
+        return [{ label: 'Cartera', href: '/debts' }, { label: title }];
     }
-    if (url.startsWith('/suscripciones')) {
-        return [{ label: 'Cartera', href: '/deudas' }, { label: 'Suscripciones' }];
+    if (url.startsWith('/subscriptions')) {
+        return [{ label: 'Cartera', href: '/debts' }, { label: 'Suscripciones' }];
     }
-    if (url.startsWith('/cobranza')) {
-        return [{ label: 'Cartera', href: '/deudas' }, { label: 'Cobranza activa' }];
+    if (url.startsWith('/collections')) {
+        return [{ label: 'Cartera', href: '/debts' }, { label: 'Cobranza activa' }];
     }
-    if (url.startsWith('/revision/vouchers')) {
-        return [{ label: 'Conciliación', href: '/revision' }, { label: 'Vouchers del portal' }];
+    if (url.startsWith('/reconciliation/vouchers')) {
+        return [{ label: 'Conciliación', href: '/reconciliation' }, { label: 'Vouchers del portal' }];
     }
-    if (url.startsWith('/promesas')) {
-        return [{ label: 'Cartera', href: '/deudas' }, { label: 'Promesas de pago' }];
+    if (url.startsWith('/promises')) {
+        return [{ label: 'Cartera', href: '/debts' }, { label: 'Promesas de pago' }];
     }
     if (url.startsWith('/tickets')) {
-        return [{ label: 'Cartera', href: '/deudas' }, { label: 'Tickets y reclamos' }];
+        return [{ label: 'Cartera', href: '/debts' }, { label: 'Tickets y reclamos' }];
     }
-    if (url.startsWith('/caja')) {
-        return [{ label: 'Cartera', href: '/deudas' }, { label: 'Turnos de caja' }];
+    if (url.startsWith('/cash-register')) {
+        return [{ label: 'Cartera', href: '/debts' }, { label: 'Turnos de caja' }];
     }
     if (url.startsWith('/superadmin')) {
         return [{ label: 'Consola Superadmin' }];
     }
-    if (url.startsWith('/configuracion')) {
-        return [{ label: 'Configuración', href: '/configuracion/cuentas' }, { label: title }];
+    if (url.startsWith('/settings')) {
+        return [{ label: 'Configuración', href: '/settings/accounts' }, { label: title }];
     }
-    if (url.startsWith('/perfil')) {
+    if (url.startsWith('/profile')) {
         return [{ label: 'Mi perfil' }];
     }
     return [{ label: title }];
@@ -121,6 +125,19 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
     const [paletteOpen, setPaletteOpen] = useState(false);
     const [userMenuOpen, setUserMenuOpen] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    const [activeTheme, setActiveTheme] = useState<string>(user?.panel_theme ?? 'cobalt');
+
+    useEffect(() => {
+        const nextTheme = user?.panel_theme ?? 'cobalt';
+        setActiveTheme(nextTheme);
+        applyDocumentTheme(nextTheme);
+    }, [user?.panel_theme]);
+
+    const handleQuickThemeChange = (themeKey: PanelThemeKey) => {
+        setActiveTheme(themeKey);
+        applyDocumentTheme(themeKey);
+        router.patch('/settings/theme', { panel_theme: themeKey }, { preserveScroll: true, preserveState: true });
+    };
 
     useEffect(() => {
         setLivePendingCount(initialPending);
@@ -139,16 +156,16 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
     useEffect(() => {
         const success = props.flash?.success;
         const error = props.flash?.error;
-        const undoPagoId = props.flash?.undo_pago_id;
+        const undoPaymentId = props.flash?.undo_payment_id;
 
         if (success) {
-            if (undoPagoId) {
+            if (undoPaymentId) {
                 toast.success(success, {
                     duration: 8000,
                     action: {
                         label: 'Deshacer',
                         onClick: () => {
-                            router.post(`/revision/${undoPagoId}/deshacer`, {}, { preserveScroll: true });
+                            router.post(`/reconciliation/${undoPaymentId}/undo`, {}, { preserveScroll: true });
                         },
                     },
                 });
@@ -160,7 +177,7 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
         if (error) {
             toast.error(error);
         }
-    }, [props.flash?.success, props.flash?.error, props.flash?.undo_pago_id]);
+    }, [props.flash?.success, props.flash?.error, props.flash?.undo_payment_id]);
 
     const userInitials = (user?.name ?? 'U')
         .split(' ')
@@ -168,9 +185,9 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
         .map((part) => part[0])
         .join('');
 
-    const configActive = url.startsWith('/configuracion');
+    const configActive = url.startsWith('/settings');
     const breadcrumbs = resolveBreadcrumb(url, title);
-    const isCompact = user?.densidad_tabla === 'compacta';
+    const isCompact = user?.table_density === 'compact';
 
     return (
         <div
@@ -188,16 +205,16 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
                         className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
                         onClick={() => setMobileMenuOpen(false)}
                     />
-                    <aside className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[82vw] flex-col border-r border-zinc-800 bg-[#09090b] text-zinc-200 shadow-2xl">
-                        <div className="flex h-14 items-center justify-between border-b border-zinc-800/80 px-4">
+                    <aside className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[82vw] flex-col border-r border-[var(--kobra-sidebar-border)] bg-[var(--kobra-sidebar-bg)] text-white/80 shadow-2xl">
+                        <div className="flex h-14 items-center justify-between border-b border-[var(--kobra-sidebar-border)] px-4">
                             <div className="flex min-w-0 items-center gap-2.5">
-                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-zinc-950">
+                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--kobra-sidebar-logo-bg)] text-[var(--kobra-sidebar-logo-fg)]">
                                     <Wallet className="h-4 w-4" />
                                 </div>
                                 <div className="min-w-0 leading-tight">
                                     <p className="truncate text-sm font-bold text-white">Kobra</p>
                                     <p className="truncate text-[11px] text-zinc-400">
-                                        {user?.empresa_nombre ?? 'Panel operativo'}
+                                        {user?.company_name ?? 'Panel operativo'}
                                     </p>
                                 </div>
                             </div>
@@ -244,7 +261,7 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
 
                             <div className="space-y-1 border-t border-zinc-800/80 pt-4">
                                 <Link
-                                    href="/configuracion/cuentas"
+                                    href="/settings/accounts"
                                     onClick={() => setMobileMenuOpen(false)}
                                     className={cn(
                                         'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
@@ -256,7 +273,7 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
                                     <Settings className="h-4 w-4 shrink-0" />
                                     <span>Configuración</span>
                                 </Link>
-                                {user?.rol === 'superadmin' && (
+                                {user?.role === 'superadmin' && (
                                     <Link
                                         href="/superadmin"
                                         onClick={() => setMobileMenuOpen(false)}
@@ -276,7 +293,7 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
 
                         <div className="border-t border-zinc-800/80 p-3">
                             <Link
-                                href="/perfil"
+                                href="/profile"
                                 onClick={() => setMobileMenuOpen(false)}
                                 className="flex items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-zinc-800/70"
                             >
@@ -285,7 +302,9 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
                                 </div>
                                 <div className="min-w-0 leading-tight">
                                     <p className="truncate text-xs font-semibold text-zinc-100">{user?.name}</p>
-                                    <p className="truncate text-[11px] text-zinc-400">Mi perfil · {user?.rol}</p>
+                                    <p className="truncate text-[11px] text-zinc-400">
+                                        {formatRoleLabel(user?.role)}
+                                    </p>
                                 </div>
                             </Link>
                         </div>
@@ -295,13 +314,13 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
 
             <aside
                 className={cn(
-                    'fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-zinc-800 bg-[#09090b] text-zinc-200 transition-all duration-200 lg:flex',
+                    'fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-[var(--kobra-sidebar-border)] bg-[var(--kobra-sidebar-bg)] text-white/80 transition-all duration-200 lg:flex',
                     collapsed ? 'w-[68px]' : 'w-56'
                 )}
             >
-                <div className="flex h-14 items-center justify-between border-b border-zinc-800/80 px-3.5">
+                <div className="flex h-14 items-center justify-between border-b border-[var(--kobra-sidebar-border)] px-3.5">
                     <div className="flex min-w-0 items-center gap-2.5">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-zinc-950 shadow-xs">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--kobra-sidebar-logo-bg)] text-[var(--kobra-sidebar-logo-fg)] shadow-xs">
                             <Wallet className="h-4 w-4" />
                         </div>
                         {!collapsed && (
@@ -310,7 +329,7 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
                                     Kobra
                                 </p>
                                 <p className="truncate text-[11px] text-zinc-400">
-                                    {user?.empresa_nombre ?? 'Panel operativo'}
+                                    {user?.company_name ?? 'Panel operativo'}
                                 </p>
                             </div>
                         )}
@@ -339,18 +358,18 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
                                         'group relative flex items-center rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors',
                                         collapsed ? 'justify-center' : 'justify-between',
                                         active
-                                            ? 'bg-zinc-800/90 text-white font-semibold'
-                                            : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-100'
+                                            ? 'bg-[var(--kobra-sidebar-active)] text-white font-semibold shadow-xs'
+                                            : 'text-white/65 hover:bg-[var(--kobra-sidebar-hover)] hover:text-white'
                                     )}
                                 >
                                     {active && (
-                                        <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-r bg-white" />
+                                        <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-r bg-[var(--kobra-sidebar-indicator)]" />
                                     )}
                                     <span className="flex items-center gap-2.5">
                                         <Icon
                                             className={cn(
                                                 'h-4 w-4 shrink-0',
-                                                active ? 'text-white' : 'text-zinc-500 group-hover:text-zinc-200'
+                                                active ? 'text-white' : 'text-white/50 group-hover:text-white'
                                             )}
                                         />
                                         {!collapsed && <span className="truncate">{item.label}</span>}
@@ -375,25 +394,25 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
                         })}
                     </div>
 
-                    <div className="border-t border-zinc-800/80 pt-4">
+                    <div className="border-t border-[var(--kobra-sidebar-border)] pt-4">
                         <Link
-                            href="/configuracion/cuentas"
+                            href="/settings/accounts"
                             title={collapsed ? 'Configuración' : undefined}
                             className={cn(
                                 'group relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors',
                                 collapsed ? 'justify-center' : '',
                                 configActive
-                                    ? 'bg-zinc-800/90 text-white font-semibold'
-                                    : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-100'
+                                    ? 'bg-[var(--kobra-sidebar-active)] text-white font-semibold shadow-xs'
+                                    : 'text-white/65 hover:bg-[var(--kobra-sidebar-hover)] hover:text-white'
                             )}
                         >
                             {configActive && (
-                                <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-r bg-white" />
+                                <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-r bg-[var(--kobra-sidebar-indicator)]" />
                             )}
                             <Settings
                                 className={cn(
                                     'h-4 w-4 shrink-0',
-                                    configActive ? 'text-white' : 'text-zinc-500 group-hover:text-zinc-200'
+                                    configActive ? 'text-white' : 'text-white/50 group-hover:text-white'
                                 )}
                             />
                             {!collapsed && <span className="truncate">Configuración</span>}
@@ -403,7 +422,7 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
 
                 <div className="border-t border-zinc-800/80 p-2.5">
                     <Link
-                        href="/perfil"
+                        href="/profile"
                         className={cn(
                             'flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-zinc-800/70',
                             collapsed ? 'justify-center' : ''
@@ -418,7 +437,7 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
                                     {user?.name}
                                 </p>
                                 <p className="truncate text-[11px] text-zinc-400">
-                                    Mi perfil · {user?.rol}
+                                    {formatRoleLabel(user?.role)}
                                 </p>
                             </div>
                         )}
@@ -481,7 +500,7 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
                                         type="button"
                                         className="inline-flex h-8 items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 cursor-pointer"
                                     >
-                                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-900 text-[10px] font-bold text-white">
+                                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--kobra-accent)] text-[10px] font-bold text-white">
                                             {userInitials}
                                         </span>
                                         <span className="hidden max-w-28 truncate sm:inline">
@@ -489,21 +508,48 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
                                         </span>
                                     </button>
                                 </PopoverTrigger>
-                                <PopoverContent align="end" className="w-52 p-1.5">
+                                <PopoverContent align="end" className="w-60 p-1.5">
                                     <div className="border-b border-zinc-100 px-2.5 py-2">
                                         <p className="truncate text-xs font-semibold text-zinc-900">{user?.name}</p>
                                         <p className="truncate text-[11px] text-zinc-500">{user?.email}</p>
                                     </div>
+                                    <div className="border-b border-zinc-100 px-2.5 py-2.5">
+                                        <p className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-zinc-500">
+                                            <Palette className="h-3 w-3" />
+                                            Color del panel
+                                        </p>
+                                        <div className="flex items-center gap-1.5">
+                                            {PANEL_THEMES.map((theme) => {
+                                                const selected = activeTheme === theme.key;
+                                                return (
+                                                    <button
+                                                        key={theme.key}
+                                                        type="button"
+                                                        title={theme.label}
+                                                        onClick={() => handleQuickThemeChange(theme.key)}
+                                                        className={cn(
+                                                            'flex h-6 w-6 items-center justify-center rounded-full transition-transform hover:scale-110 cursor-pointer',
+                                                            selected ? 'ring-2 ring-zinc-900 ring-offset-1' : ''
+                                                        )}
+                                                        style={{ backgroundColor: theme.accentHex }}
+                                                        aria-label={`Tema ${theme.label}`}
+                                                    >
+                                                        {selected && <Check className="h-3 w-3 text-white" />}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
                                     <div className="space-y-0.5 pt-1">
                                         <Link
-                                            href="/perfil"
+                                            href="/profile"
                                             onClick={() => setUserMenuOpen(false)}
                                             className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100"
                                         >
                                             <User className="h-3.5 w-3.5 text-zinc-700" />
                                             Mi perfil y seguridad
                                         </Link>
-                                        {user?.rol === 'superadmin' && (
+                                        {user?.role === 'superadmin' && (
                                             <Link
                                                 href="/superadmin"
                                                 onClick={() => setUserMenuOpen(false)}
@@ -514,7 +560,7 @@ export default function AppLayout({ title, subtitle, actions, children }: AppLay
                                             </Link>
                                         )}
                                         <Link
-                                            href="/configuracion/cuentas"
+                                            href="/settings/accounts"
                                             onClick={() => setUserMenuOpen(false)}
                                             className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100"
                                         >

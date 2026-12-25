@@ -15,12 +15,12 @@ import { cn, formatFechaHoraLima } from '@/lib/utils';
 
 interface NotificationFeedItem {
     id: string;
-    tipo: 'pago_revision' | 'pago_conciliado' | 'vencimiento' | 'dispositivo_alerta';
-    titulo: string;
-    detalle: string;
+    type: 'payment_review' | 'payment_reconciled' | 'due_date' | 'device_alert';
+    title: string;
+    detail: string;
     href: string;
-    fecha: string | null;
-    leida: boolean;
+    date: string | null;
+    read: boolean;
 }
 
 interface NotificationsBellProps {
@@ -45,7 +45,7 @@ export function NotificationsBell({ onPendingCountChange }: NotificationsBellPro
     const fetchFeed = useCallback(async () => {
         setLoading(true);
         try {
-            const response = await fetch('/notificaciones/feed', {
+            const response = await fetch('/notifications/feed', {
                 headers: { Accept: 'application/json' },
                 credentials: 'same-origin',
             });
@@ -92,7 +92,7 @@ export function NotificationsBell({ onPendingCountChange }: NotificationsBellPro
 
     const markAllRead = async () => {
         try {
-            await fetch('/notificaciones/leer', {
+            await fetch('/notifications/read', {
                 method: 'POST',
                 headers: {
                     Accept: 'application/json',
@@ -101,15 +101,15 @@ export function NotificationsBell({ onPendingCountChange }: NotificationsBellPro
                 credentials: 'same-origin',
             });
             setUnreadCount(0);
-            setItems((prev) => prev.map((item) => ({ ...item, leida: true })));
+            setItems((prev) => prev.map((item) => ({ ...item, read: true })));
         } catch {
         }
     };
 
-    const renderIcon = (tipo: NotificationFeedItem['tipo']) => {
-        if (tipo === 'pago_revision') return <Inbox className="h-4 w-4 text-amber-600" />;
-        if (tipo === 'pago_conciliado') return <CheckCircle2 className="h-4 w-4 text-emerald-600" />;
-        if (tipo === 'dispositivo_alerta') return <Smartphone className="h-4 w-4 text-red-600" />;
+    const renderIcon = (type: NotificationFeedItem['type']) => {
+        if (type === 'payment_review') return <Inbox className="h-4 w-4 text-amber-600" />;
+        if (type === 'payment_reconciled') return <CheckCircle2 className="h-4 w-4 text-emerald-600" />;
+        if (type === 'device_alert') return <Smartphone className="h-4 w-4 text-red-600" />;
         return <AlertTriangle className="h-4 w-4 text-amber-600" />;
     };
 
@@ -177,23 +177,23 @@ export function NotificationsBell({ onPendingCountChange }: NotificationsBellPro
                                 onClick={() => setOpen(false)}
                                 className={cn(
                                     'flex items-start gap-3 px-3.5 py-2.5 transition-colors hover:bg-zinc-50',
-                                    !item.leida ? 'bg-zinc-100/70' : ''
+                                    !item.read ? 'bg-zinc-100/70' : ''
                                 )}
                             >
-                                <div className="mt-0.5 shrink-0">{renderIcon(item.tipo)}</div>
+                                <div className="mt-0.5 shrink-0">{renderIcon(item.type)}</div>
                                 <div className="min-w-0 flex-1">
                                     <div className="flex items-center justify-between gap-2">
                                         <p className="truncate text-xs font-semibold text-zinc-900">
-                                            {item.titulo}
+                                            {item.title}
                                         </p>
-                                        {!item.leida && (
+                                        {!item.read && (
                                             <span className="h-2 w-2 shrink-0 rounded-full bg-zinc-900" />
                                         )}
                                     </div>
-                                    <p className="truncate text-[11px] text-zinc-600">{item.detalle}</p>
-                                    {item.fecha && (
+                                    <p className="truncate text-[11px] text-zinc-600">{item.detail}</p>
+                                    {item.date && (
                                         <p className="mt-0.5 text-[10px] text-zinc-400 tabular-nums">
-                                            {formatFechaHoraLima(item.fecha)}
+                                            {formatFechaHoraLima(item.date)}
                                         </p>
                                     )}
                                 </div>

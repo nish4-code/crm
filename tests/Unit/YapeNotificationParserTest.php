@@ -24,10 +24,10 @@ class YapeNotificationParserTest extends TestCase
         );
 
         $this->assertTrue($result->isValid());
-        $this->assertSame('Adan Jur*', $result->pagadorRaw);
-        $this->assertSame('adan jur*', $result->pagadorNormalizado);
-        $this->assertSame(1000, $result->montoCents);
-        $this->assertSame('805', $result->codigoSeguridad);
+        $this->assertSame('Adan Jur*', $result->payerRaw);
+        $this->assertSame('adan jur*', $result->payerNormalized);
+        $this->assertSame(1000, $result->amountCents);
+        $this->assertSame('805', $result->securityCode);
     }
 
     public function test_parses_truncated_yape_notification_without_security_code(): void
@@ -38,10 +38,10 @@ class YapeNotificationParserTest extends TestCase
         );
 
         $this->assertTrue($result->isValid());
-        $this->assertSame('Nicolle Med*', $result->pagadorRaw);
-        $this->assertSame('nicolle med*', $result->pagadorNormalizado);
-        $this->assertSame(2000, $result->montoCents);
-        $this->assertNull($result->codigoSeguridad);
+        $this->assertSame('Nicolle Med*', $result->payerRaw);
+        $this->assertSame('nicolle med*', $result->payerNormalized);
+        $this->assertSame(2000, $result->amountCents);
+        $this->assertNull($result->securityCode);
     }
 
     public function test_parses_amounts_with_decimals_and_thousands_in_integer_cents(): void
@@ -52,8 +52,8 @@ class YapeNotificationParserTest extends TestCase
         );
 
         $this->assertTrue($withDecimals->isValid());
-        $this->assertSame('maria lop*', $withDecimals->pagadorNormalizado);
-        $this->assertSame(7050, $withDecimals->montoCents);
+        $this->assertSame('maria lop*', $withDecimals->payerNormalized);
+        $this->assertSame(7050, $withDecimals->amountCents);
 
         $withThousands = $this->parser->parse(
             'Confirmación de Pago',
@@ -61,8 +61,8 @@ class YapeNotificationParserTest extends TestCase
         );
 
         $this->assertTrue($withThousands->isValid());
-        $this->assertSame('carlos per*', $withThousands->pagadorNormalizado);
-        $this->assertSame(125090, $withThousands->montoCents);
+        $this->assertSame('carlos per*', $withThousands->payerNormalized);
+        $this->assertSame(125090, $withThousands->amountCents);
     }
 
     public function test_strips_leading_yape_prefix_from_payer_name(): void
@@ -73,10 +73,10 @@ class YapeNotificationParserTest extends TestCase
         );
 
         $this->assertTrue($result->isValid());
-        $this->assertSame('Clinio Omar Rayme Huacho', $result->pagadorRaw);
-        $this->assertSame('clinio omar rayme huacho', $result->pagadorNormalizado);
-        $this->assertSame(10, $result->montoCents);
-        $this->assertNull($result->codigoSeguridad);
+        $this->assertSame('Clinio Omar Rayme Huacho', $result->payerRaw);
+        $this->assertSame('clinio omar rayme huacho', $result->payerNormalized);
+        $this->assertSame(10, $result->amountCents);
+        $this->assertNull($result->securityCode);
     }
 
     public function test_returns_incomplete_result_for_promotional_or_invalid_text(): void
@@ -87,7 +87,7 @@ class YapeNotificationParserTest extends TestCase
         );
 
         $this->assertFalse($promo->isValid());
-        $this->assertNull($promo->pagadorNormalizado);
-        $this->assertNull($promo->montoCents);
+        $this->assertNull($promo->payerNormalized);
+        $this->assertNull($promo->amountCents);
     }
 }

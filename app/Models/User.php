@@ -15,15 +15,15 @@ class User extends Authenticatable
     use Notifiable;
 
     protected $fillable = [
-        'empresa_id',
-        'sucursal_id',
+        'company_id',
+        'branch_id',
         'name',
         'email',
         'password',
-        'rol',
-        'activo',
-        'densidad_tabla',
-        'notificaciones_leidas_at',
+        'role',
+        'is_active',
+        'table_density',
+        'notifications_read_at',
     ];
 
     protected $hidden = [
@@ -34,19 +34,19 @@ class User extends Authenticatable
     protected function casts(): array
     {
         return [
-            'activo' => 'boolean',
+            'is_active' => 'boolean',
             'password' => 'hashed',
-            'notificaciones_leidas_at' => 'datetime',
+            'notifications_read_at' => 'datetime',
         ];
     }
 
-    public function empresa(): BelongsTo
+    public function company(): BelongsTo
     {
-        return $this->belongsTo(Empresa::class, 'empresa_id');
+        return $this->belongsTo(Company::class, 'company_id');
     }
 
-    public function sucursal(): BelongsTo
+    public function branch(): BelongsTo
     {
-        return $this->belongsTo(Sucursal::class, 'sucursal_id');
+        return $this->belongsTo(Branch::class, 'branch_id');
     }
 }

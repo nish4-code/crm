@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
-use App\Models\Empresa;
+use App\Models\Company;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,81 +17,81 @@ class SuperadminController extends Controller
 {
     public function index(): Response
     {
-        $empresas = Empresa::query()
-            ->withCount(['users', 'clientes', 'dispositivos'])
-            ->orderBy('nombre')
+        $companies = Company::query()
+            ->withCount(['users', 'clients', 'devices'])
+            ->orderBy('name')
             ->get()
-            ->map(fn (Empresa $e): array => [
-                'id' => $e->id,
-                'nombre' => $e->nombre,
-                'slug' => $e->slug,
-                'ruc' => $e->ruc,
-                'plan_saas' => $e->plan_saas ?? 'empresarial',
-                'limite_clientes' => (int) ($e->limite_clientes ?? 50000),
-                'limite_dispositivos' => (int) ($e->limite_dispositivos ?? 20),
-                'activo' => $e->activo,
-                'users_count' => $e->users_count,
-                'clientes_count' => $e->clientes_count,
-                'dispositivos_count' => $e->dispositivos_count,
+            ->map(fn (Company $c): array => [
+                'id' => $c->id,
+                'name' => $c->name,
+                'slug' => $c->slug,
+                'tax_id' => $c->tax_id,
+                'saas_plan' => $c->saas_plan ?? 'enterprise',
+                'client_limit' => (int) ($c->client_limit ?? 50000),
+                'device_limit' => (int) ($c->device_limit ?? 20),
+                'is_active' => $c->is_active,
+                'users_count' => $c->users_count,
+                'clients_count' => $c->clients_count,
+                'devices_count' => $c->devices_count,
             ]);
 
         return Inertia::render('Superadmin/Index', [
-            'empresas' => $empresas,
+            'companies' => $companies,
         ]);
     }
 
-    public function storeEmpresa(Request $request): RedirectResponse
+    public function storeCompany(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'nombre' => ['required', 'string', 'max:150'],
-            'ruc' => ['nullable', 'string', 'max:15'],
-            'plan_saas' => ['required', 'in:basico,profesional,empresarial'],
-            'limite_clientes' => ['required', 'integer', 'min:10'],
-            'limite_dispositivos' => ['required', 'integer', 'min:1'],
+            'name' => ['required', 'string', 'max:150'],
+            'tax_id' => ['nullable', 'string', 'max:20'],
+            'saas_plan' => ['required', 'in:basic,professional,enterprise'],
+            'client_limit' => ['required', 'integer', 'min:10'],
+            'device_limit' => ['required', 'integer', 'min:1'],
             'admin_name' => ['required', 'string', 'max:150'],
             'admin_email' => ['required', 'email', 'max:150', 'unique:users,email'],
             'admin_password' => ['required', 'string', 'min:8'],
         ]);
 
         DB::transaction(function () use ($validated): void {
-            $slugBase = Str::slug($validated['nombre']);
+            $slugBase = Str::slug($validated['name']);
             $slug = $slugBase;
             $counter = 1;
-            while (Empresa::query()->where('slug', $slug)->exists()) {
+            while (Company::query()->where('slug', $slug)->exists()) {
                 $slug = $slugBase.'-'.$counter++;
             }
 
-            $empresa = Empresa::query()->create([
-                'nombre' => $validated['nombre'],
+            $company = Company::query()->create([
+                'name' => $validated['name'],
                 'slug' => $slug,
-                'ruc' => $validated['ruc'] ?? null,
-                'plan_saas' => $validated['plan_saas'],
-                'limite_clientes' => (int) $validated['limite_clientes'],
-                'limite_dispositivos' => (int) $validated['limite_dispositivos'],
-                'activo' => true,
+                'tax_id' => $validated['tax_id'] ?? null,
+                'saas_plan' => $validated['saas_plan'],
+                'client_limit' => (int) $validated['client_limit'],
+                'device_limit' => (int) $validated['device_limit'],
+                'is_active' => true,
             ]);
 
             User::query()->create([
-                'empresa_id' => $empresa->id,
+                'company_id' => $company->id,
                 'name' => $validated['admin_name'],
                 'email' => strtolower(trim($validated['admin_email'])),
                 'password' => Hash::make($validated['admin_password']),
-                'rol' => 'admin',
-                'activo' => true,
+                'role' => 'admin',
+                'is_active' => true,
             ]);
         });
 
         return back()->with('success', 'Nueva empresa cliente creada con su administrador.');
     }
 
-    public function toggleEmpresa(Request $request, Empresa $empresa): RedirectResponse
+    public function toggleCompany(Request $request, Company $company): RedirectResponse
     {
-        if ($empresa->activo && $request->user()?->empresa_id === $empresa->id) {
+        if ($company->is_active && $request->user()?->company_id === $company->id) {
             return back()->with('error', 'No puedes suspender tu propia empresa activa.');
         }
 
-        $empresa->update(['activo' => ! $empresa->activo]);
+        $company->update(['is_active' => ! $company->is_active]);
 
-        return back()->with('success', $empresa->activo ? 'Empresa reactivada.' : 'Empresa suspendida.');
+        return back()->with('success', $company->is_active ? 'Empresa reactivada.' : 'Empresa suspendida.');
     }
 }

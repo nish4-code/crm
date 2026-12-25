@@ -5,6 +5,7 @@ import {
     Inbox,
     LayoutDashboard,
     MessageSquare,
+    Palette,
     ReceiptText,
     Repeat,
     Settings,
@@ -29,38 +30,39 @@ interface CommandPaletteProps {
     onOpenChange: (open: boolean) => void;
 }
 
-interface ClienteSearchItem {
+interface ClientSearchItem {
     id: string;
-    nombre_completo: string;
-    documento: string | null;
+    full_name: string;
+    document_number: string | null;
 }
 
-interface DeudaSearchItem {
+interface DebtSearchItem {
     id: string;
-    concepto: string;
-    monto_cents: number;
-    saldo_pendiente_cents?: number;
-    cliente_nombre: string;
+    concept: string;
+    amount_cents: number;
+    pending_balance_cents?: number;
+    client_name: string;
 }
 
 const navItems = [
     { label: 'Centro de mando', href: '/dashboard', icon: LayoutDashboard },
-    { label: 'Mesa de conciliación', href: '/revision', icon: Inbox },
-    { label: 'Cartera de deudas', href: '/deudas', icon: ReceiptText },
-    { label: 'Clientes 360°', href: '/clientes', icon: Users },
-    { label: 'Planes y suscripciones', href: '/suscripciones', icon: Repeat },
-    { label: 'Cobranza omnicanal', href: '/cobranza', icon: MessageSquare },
-    { label: 'Reportes financieros', href: '/reportes', icon: BarChart3 },
-    { label: 'Cuentas y dispositivos', href: '/configuracion/cuentas', icon: Settings },
-    { label: 'Equipo y sucursales', href: '/configuracion/equipo', icon: Shield },
-    { label: 'Integraciones y webhooks', href: '/configuracion/integraciones', icon: Webhook },
-    { label: 'Salud del sistema', href: '/configuracion/sistema', icon: Activity },
+    { label: 'Mesa de conciliación', href: '/reconciliation', icon: Inbox },
+    { label: 'Cartera de deudas', href: '/debts', icon: ReceiptText },
+    { label: 'Clientes 360°', href: '/clients', icon: Users },
+    { label: 'Planes y suscripciones', href: '/subscriptions', icon: Repeat },
+    { label: 'Cobranza omnicanal', href: '/collections', icon: MessageSquare },
+    { label: 'Reportes financieros', href: '/reports', icon: BarChart3 },
+    { label: 'Cuentas y dispositivos', href: '/settings/accounts', icon: Settings },
+    { label: 'Marca y portal', href: '/settings/brand', icon: Palette },
+    { label: 'Equipo y sucursales', href: '/settings/team', icon: Shield },
+    { label: 'Integraciones y webhooks', href: '/settings/integrations', icon: Webhook },
+    { label: 'Salud del sistema', href: '/settings/system', icon: Activity },
 ];
 
 export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     const [query, setQuery] = useState('');
-    const [clientes, setClientes] = useState<ClienteSearchItem[]>([]);
-    const [deudas, setDeudas] = useState<DeudaSearchItem[]>([]);
+    const [clients, setClients] = useState<ClientSearchItem[]>([]);
+    const [debts, setDebts] = useState<DebtSearchItem[]>([]);
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
@@ -82,8 +84,8 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
 
         const q = query.trim();
         if (q.length < 2) {
-            setClientes([]);
-            setDeudas([]);
+            setClients([]);
+            setDebts([]);
             return;
         }
 
@@ -91,18 +93,18 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         const timer = setTimeout(() => {
             const params = new URLSearchParams({ q });
             Promise.all([
-                fetch(`/buscar/clientes?${params.toString()}`, {
+                fetch(`/search/clients?${params.toString()}`, {
                     signal: controller.signal,
                     headers: { Accept: 'application/json' },
                 }).then((r) => (r.ok ? r.json() : { data: [] })),
-                fetch(`/buscar/deudas-disponibles?${params.toString()}`, {
+                fetch(`/search/available-debts?${params.toString()}`, {
                     signal: controller.signal,
                     headers: { Accept: 'application/json' },
                 }).then((r) => (r.ok ? r.json() : { data: [] })),
             ])
-                .then(([cRes, dRes]: [{ data?: ClienteSearchItem[] }, { data?: DeudaSearchItem[] }]) => {
-                    setClientes((cRes.data ?? []).slice(0, 6));
-                    setDeudas((dRes.data ?? []).slice(0, 6));
+                .then(([cRes, dRes]: [{ data?: ClientSearchItem[] }, { data?: DebtSearchItem[] }]) => {
+                    setClients((cRes.data ?? []).slice(0, 6));
+                    setDebts((dRes.data ?? []).slice(0, 6));
                 })
                 .catch(() => {});
         }, 180);
@@ -138,21 +140,21 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                     <CommandList className="max-h-96">
                         <CommandEmpty>No se encontraron resultados.</CommandEmpty>
 
-                        {clientes.length > 0 && (
+                        {clients.length > 0 && (
                             <CommandGroup heading="Clientes">
-                                {clientes.map((c) => (
+                                {clients.map((c) => (
                                     <CommandItem
-                                        key={`cliente-${c.id}`}
-                                        value={`cliente-${c.id}`}
-                                        onSelect={() => navigate(`/clientes?q=${encodeURIComponent(c.documento || c.nombre_completo)}`)}
+                                        key={`client-${c.id}`}
+                                        value={`client-${c.id}`}
+                                        onSelect={() => navigate(`/clients/${c.id}`)}
                                     >
-                                        <Users className="mr-2 h-4 w-4 text-blue-700" />
-                                        <span className="flex-1 truncate font-medium text-slate-900">
-                                            {c.nombre_completo}
+                                        <Users className="mr-2 h-4 w-4 text-zinc-700" />
+                                        <span className="flex-1 truncate font-medium text-zinc-900">
+                                            {c.full_name}
                                         </span>
-                                        {c.documento && (
-                                            <span className="text-xs text-slate-500 tabular-nums">
-                                                DNI {c.documento}
+                                        {c.document_number && (
+                                            <span className="text-xs text-zinc-500 tabular-nums">
+                                                DNI {c.document_number}
                                             </span>
                                         )}
                                     </CommandItem>
@@ -160,21 +162,21 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                             </CommandGroup>
                         )}
 
-                        {deudas.length > 0 && (
+                        {debts.length > 0 && (
                             <CommandGroup heading="Deudas abiertas">
-                                {deudas.map((d) => (
+                                {debts.map((d) => (
                                     <CommandItem
-                                        key={`deuda-${d.id}`}
-                                        value={`deuda-${d.id}`}
-                                        onSelect={() => navigate(`/deudas?q=${encodeURIComponent(d.cliente_nombre)}`)}
+                                        key={`debt-${d.id}`}
+                                        value={`debt-${d.id}`}
+                                        onSelect={() => navigate(`/debts/${d.id}`)}
                                     >
                                         <ReceiptText className="mr-2 h-4 w-4 text-amber-600" />
                                         <div className="flex flex-1 items-center justify-between gap-2 min-w-0">
-                                            <span className="truncate text-slate-900">
-                                                {d.cliente_nombre} · {d.concepto}
+                                            <span className="truncate text-zinc-900">
+                                                {d.client_name} · {d.concept}
                                             </span>
-                                            <span className="text-xs font-semibold tabular-nums text-slate-700">
-                                                {formatSoles(d.saldo_pendiente_cents ?? d.monto_cents)}
+                                            <span className="text-xs font-semibold tabular-nums text-zinc-700">
+                                                {formatSoles(d.pending_balance_cents ?? d.amount_cents)}
                                             </span>
                                         </div>
                                     </CommandItem>
@@ -182,8 +184,8 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                             </CommandGroup>
                         )}
 
-                        {(clientes.length > 0 || deudas.length > 0) && filteredNav.length > 0 && (
-                            <div className="my-1 h-px bg-slate-100" />
+                        {(clients.length > 0 || debts.length > 0) && filteredNav.length > 0 && (
+                            <div className="my-1 h-px bg-zinc-100" />
                         )}
 
                         {filteredNav.length > 0 && (
@@ -196,7 +198,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                                             value={item.href}
                                             onSelect={() => navigate(item.href)}
                                         >
-                                            <Icon className="mr-2 h-4 w-4 text-slate-500" />
+                                            <Icon className="mr-2 h-4 w-4 text-zinc-500" />
                                             <span>{item.label}</span>
                                         </CommandItem>
                                     );

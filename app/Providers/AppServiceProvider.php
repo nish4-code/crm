@@ -3,7 +3,7 @@
 namespace App\Providers;
 
 use App\Auth\UuidEloquentUserProvider;
-use App\Models\Dispositivo;
+use App\Models\Device;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -20,10 +20,10 @@ class AppServiceProvider extends ServiceProvider
             return new UuidEloquentUserProvider($app['hash'], $config['model']);
         });
 
-        RateLimiter::for('dispositivo-avisos', function (Request $request): Limit {
-            $dispositivo = $request->attributes->get('dispositivo');
-            $key = $dispositivo instanceof Dispositivo
-                ? 'dispositivo:'.$dispositivo->id
+        RateLimiter::for('device-notifications', function (Request $request): Limit {
+            $device = $request->attributes->get('device');
+            $key = $device instanceof Device
+                ? 'device:'.$device->id
                 : 'ip:'.$request->ip();
 
             return Limit::perMinute(60)->by($key);

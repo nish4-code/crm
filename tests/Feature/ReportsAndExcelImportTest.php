@@ -2,11 +2,11 @@
 
 namespace Tests\Feature;
 
-use App\Enums\DeudaEstado;
-use App\Models\Cliente;
-use App\Models\CuentaReceptora;
-use App\Models\Deuda;
-use App\Models\Empresa;
+use App\Enums\DebtStatus;
+use App\Models\Client;
+use App\Models\Company;
+use App\Models\Debt;
+use App\Models\ReceivingAccount;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -18,7 +18,7 @@ class ReportsAndExcelImportTest extends TestCase
 {
     use RefreshDatabase;
 
-    private Empresa $empresa;
+    private Company $company;
 
     private User $user;
 
@@ -26,27 +26,27 @@ class ReportsAndExcelImportTest extends TestCase
     {
         parent::setUp();
 
-        $this->empresa = Empresa::query()->create([
-            'nombre' => 'Empresa Reportes',
+        $this->company = Company::query()->create([
+            'name' => 'Empresa Reportes',
             'slug' => 'empresa-reportes',
-            'activo' => true,
+            'is_active' => true,
         ]);
 
         $this->user = User::query()->create([
-            'empresa_id' => $this->empresa->id,
+            'company_id' => $this->company->id,
             'name' => 'Admin Reportes',
             'email' => 'admin@reportes.pe',
             'password' => bcrypt('password'),
-            'rol' => 'admin',
-            'activo' => true,
+            'role' => 'admin',
+            'is_active' => true,
         ]);
 
-        CuentaReceptora::query()->create([
-            'empresa_id' => $this->empresa->id,
-            'nombre' => 'Yape Principal',
-            'proveedor' => 'yape',
-            'identificador' => '987654321',
-            'activo' => true,
+        ReceivingAccount::query()->create([
+            'company_id' => $this->company->id,
+            'name' => 'Yape Principal',
+            'provider' => 'yape',
+            'identifier' => '987654321',
+            'is_active' => true,
         ]);
     }
 
@@ -74,24 +74,24 @@ class ReportsAndExcelImportTest extends TestCase
             ['Pedro Silva', '77889900', '998877665', 'Pedro Sil*', 'Plan 200'],
         ], 'clientes-test.xlsx');
 
-        $response = $this->actingAs($this->user)->post('/clientes/importar', [
-            'archivo' => $file,
+        $response = $this->actingAs($this->user)->post('/clients/import', [
+            'file' => $file,
         ]);
 
         $response->assertRedirect();
-        $this->assertSame(2, Cliente::withoutGlobalScope('empresa')->count());
-        $this->assertDatabaseHas('clientes', [
-            'empresa_id' => $this->empresa->id,
-            'nombre_completo' => 'Rosa Campos',
-            'documento' => '44556677',
+        $this->assertSame(2, Client::withoutGlobalScope('company')->count());
+        $this->assertDatabaseHas('clients', [
+            'company_id' => $this->company->id,
+            'full_name' => 'Rosa Campos',
+            'document_number' => '44556677',
         ]);
-        $this->assertDatabaseHas('cliente_alias', [
-            'empresa_id' => $this->empresa->id,
-            'alias_normalizado' => 'rosa cam*',
+        $this->assertDatabaseHas('client_aliases', [
+            'company_id' => $this->company->id,
+            'normalized_alias' => 'rosa cam*',
         ]);
-        $this->assertDatabaseHas('cliente_alias', [
-            'empresa_id' => $this->empresa->id,
-            'alias_normalizado' => 'r campos*',
+        $this->assertDatabaseHas('client_aliases', [
+            'company_id' => $this->company->id,
+            'normalized_alias' => 'r campos*',
         ]);
     }
 
@@ -103,45 +103,45 @@ class ReportsAndExcelImportTest extends TestCase
             ['77889900', 'Pedro Silva', 'Cuota enero', 'S/ 1,250.90', '25/01/2027'],
         ], 'deudas-test.xlsx');
 
-        $response = $this->actingAs($this->user)->post('/deudas/importar', [
-            'archivo' => $file,
-            'crear_clientes_faltantes' => true,
+        $response = $this->actingAs($this->user)->post('/debts/import', [
+            'file' => $file,
+            'create_missing_clients' => true,
         ]);
 
         $response->assertRedirect();
-        $this->assertSame(2, Deuda::withoutGlobalScope('empresa')->count());
-        $this->assertDatabaseHas('deudas', [
-            'empresa_id' => $this->empresa->id,
-            'concepto' => 'Cuota enero',
-            'monto_cents' => 7050,
-            'estado' => DeudaEstado::Pendiente->value,
+        $this->assertSame(2, Debt::withoutGlobalScope('company')->count());
+        $this->assertDatabaseHas('debts', [
+            'company_id' => $this->company->id,
+            'concept' => 'Cuota enero',
+            'amount_cents' => 7050,
+            'status' => DebtStatus::Pending->value,
         ]);
-        $second = Deuda::withoutGlobalScope('empresa')
-            ->where('monto_cents', 125090)
+        $second = Debt::withoutGlobalScope('company')
+            ->where('amount_cents', 125090)
             ->firstOrFail();
 
-        $this->assertSame('2027-01-25', $second->vencimiento->format('Y-m-d'));
+        $this->assertSame('2027-01-25', $second->due_date->format('Y-m-d'));
     }
 
     public function test_exports_backend_excel_reports_and_templates(): void
     {
         $this->actingAs($this->user)
-            ->get('/reportes/exportar/cobranzas?desde=2026-12-01&hasta=2026-12-31')
+            ->get('/reports/export/collections?from=2026-12-01&to=2026-12-31')
             ->assertOk()
             ->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 
         $this->actingAs($this->user)
-            ->get('/reportes/exportar/deudas?desde=2026-12-01&hasta=2026-12-31')
+            ->get('/reports/export/debts?from=2026-12-01&to=2026-12-31')
             ->assertOk()
             ->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 
         $this->actingAs($this->user)
-            ->get('/clientes/plantilla')
+            ->get('/clients/template')
             ->assertOk()
             ->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 
         $this->actingAs($this->user)
-            ->get('/deudas/plantilla')
+            ->get('/debts/template')
             ->assertOk()
             ->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     }

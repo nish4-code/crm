@@ -8,25 +8,47 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('empresas', function (Blueprint $table): void {
+        Schema::create('companies', function (Blueprint $table): void {
             $table->uuid('id')->primary();
-            $table->string('nombre', 150);
+            $table->string('name', 150);
             $table->string('slug', 100)->unique();
-            $table->boolean('activo')->default(true);
+            $table->string('tax_id', 20)->nullable();
+            $table->string('logo_path', 255)->nullable();
+            $table->string('portal_color', 20)->default('#09090b');
+            $table->string('portal_message', 300)->nullable();
+            $table->string('support_whatsapp', 30)->nullable();
+            $table->string('saas_plan', 30)->default('enterprise');
+            $table->unsignedInteger('device_limit')->default(20);
+            $table->unsignedInteger('client_limit')->default(50000);
+            $table->boolean('is_active')->default(true);
             $table->timestampsTz();
+        });
+
+        Schema::create('branches', function (Blueprint $table): void {
+            $table->uuid('id')->primary();
+            $table->foreignUuid('company_id')->constrained('companies')->restrictOnDelete();
+            $table->string('name', 120);
+            $table->string('code', 30);
+            $table->string('address', 220)->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->timestampsTz();
+            $table->unique(['company_id', 'code'], 'uq_branches_company_code');
         });
 
         Schema::create('users', function (Blueprint $table): void {
             $table->uuid('id')->primary();
-            $table->foreignUuid('empresa_id')->constrained('empresas')->restrictOnDelete();
+            $table->foreignUuid('company_id')->constrained('companies')->restrictOnDelete();
+            $table->foreignUuid('branch_id')->nullable()->constrained('branches')->nullOnDelete();
             $table->string('name', 150);
             $table->string('email', 150)->unique();
             $table->string('password', 255);
-            $table->string('rol', 20)->default('operador');
-            $table->boolean('activo')->default(true);
+            $table->string('role', 20)->default('operator');
+            $table->boolean('is_active')->default(true);
+            $table->string('table_density', 20)->default('comfortable');
+            $table->timestampTz('notifications_read_at')->nullable();
             $table->rememberToken();
             $table->timestampsTz();
-            $table->index('empresa_id', 'idx_users_empresa');
+            $table->index('company_id', 'idx_users_company');
         });
 
         Schema::create('password_reset_tokens', function (Blueprint $table): void {
@@ -50,6 +72,7 @@ return new class extends Migration
         Schema::dropIfExists('sessions');
         Schema::dropIfExists('password_reset_tokens');
         Schema::dropIfExists('users');
-        Schema::dropIfExists('empresas');
+        Schema::dropIfExists('branches');
+        Schema::dropIfExists('companies');
     }
 };

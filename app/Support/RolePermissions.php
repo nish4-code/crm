@@ -4,57 +4,57 @@ namespace App\Support;
 
 final class RolePermissions
 {
-    public static function forRole(?string $rol): array
+    public static function forRole(?string $role): array
     {
-        return match ($rol) {
+        return match ($role) {
             'superadmin' => [
                 'superadmin',
-                'conciliar',
-                'cartera.editar',
-                'cartera.anular',
-                'clientes.editar',
-                'reportes.ver',
-                'caja.operar',
-                'config.ver',
-                'equipo.gestionar',
+                'reconcile',
+                'portfolio.edit',
+                'portfolio.cancel',
+                'clients.edit',
+                'reports.view',
+                'cash.operate',
+                'settings.view',
+                'team.manage',
             ],
             'admin' => [
-                'conciliar',
-                'cartera.editar',
-                'cartera.anular',
-                'clientes.editar',
-                'reportes.ver',
-                'caja.operar',
-                'config.ver',
-                'equipo.gestionar',
+                'reconcile',
+                'portfolio.edit',
+                'portfolio.cancel',
+                'clients.edit',
+                'reports.view',
+                'cash.operate',
+                'settings.view',
+                'team.manage',
             ],
             'supervisor' => [
-                'conciliar',
-                'cartera.editar',
-                'cartera.anular',
-                'clientes.editar',
-                'reportes.ver',
-                'caja.operar',
+                'reconcile',
+                'portfolio.edit',
+                'portfolio.cancel',
+                'clients.edit',
+                'reports.view',
+                'cash.operate',
             ],
-            'operador' => [
-                'conciliar',
-                'cartera.editar',
-                'clientes.editar',
-                'caja.operar',
+            'operator' => [
+                'reconcile',
+                'portfolio.edit',
+                'clients.edit',
+                'cash.operate',
             ],
-            'cobrador' => [
-                'cartera.editar',
-                'caja.operar',
+            'collector' => [
+                'portfolio.edit',
+                'cash.operate',
             ],
-            'contador' => [
-                'reportes.ver',
+            'accountant' => [
+                'reports.view',
             ],
-            default => ['conciliar', 'cartera.editar', 'clientes.editar'],
+            default => ['reconcile', 'portfolio.edit', 'clients.edit'],
         };
     }
 
-    public static function can(?string $rol, string $permission): bool
+    public static function can(?string $role, string $permission): bool
     {
-        return in_array($permission, self::forRole($rol), true);
+        return in_array($permission, self::forRole($role), true);
     }
 }

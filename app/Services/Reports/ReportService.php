@@ -2,12 +2,13 @@
 
 namespace App\Services\Reports;
 
-use App\Enums\DeudaEstado;
-use App\Enums\PagoEstado;
-use App\Models\AuditoriaEvento;
-use App\Models\CuentaReceptora;
-use App\Models\Deuda;
-use App\Models\PagoRecibido;
+use App\Enums\DebtStatus;
+use App\Enums\PaymentStatus;
+use App\Models\AuditEvent;
+use App\Models\Debt;
+use App\Models\ReceivedPayment;
+use App\Models\ReceivingAccount;
+use App\Models\Subscription;
 use App\Support\MoneyParser;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -19,81 +20,81 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 final class ReportService
 {
     public function buildData(
-        string $desde,
-        string $hasta,
-        ?string $cuentaId = null,
-        ?string $estadoPago = null,
+        string $from,
+        string $to,
+        ?string $accountId = null,
+        ?string $paymentStatus = null,
     ): array {
         $tz = 'America/Lima';
-        $inicio = CarbonImmutable::parse($desde, $tz)->startOfDay();
-        $fin = CarbonImmutable::parse($hasta, $tz)->endOfDay();
-        $hoy = CarbonImmutable::now($tz)->startOfDay();
-        $hoyDate = $hoy->format('Y-m-d');
+        $start = CarbonImmutable::parse($from, $tz)->startOfDay();
+        $end = CarbonImmutable::parse($to, $tz)->endOfDay();
+        $today = CarbonImmutable::now($tz)->startOfDay();
+        $todayDate = $today->format('Y-m-d');
 
-        $resumen = $this->computeSummary($inicio, $fin, $hoyDate, $cuentaId, $estadoPago);
-        $cuentas = CuentaReceptora::query()
-            ->orderBy('nombre')
-            ->get(['id', 'nombre', 'proveedor']);
-        $porCuenta = $this->computePorCuenta($inicio, $fin, $cuentaId, $estadoPago, $cuentas);
+        $summary = $this->computeSummary($start, $end, $todayDate, $accountId, $paymentStatus);
+        $accounts = ReceivingAccount::query()
+            ->orderBy('name')
+            ->get(['id', 'name', 'provider']);
+        $byAccount = $this->computeByAccount($start, $end, $accountId, $paymentStatus, $accounts);
 
-        $pagosPaginator = $this->basePagosQuery($inicio, $fin, $cuentaId, $estadoPago)
-            ->with(['cuentaReceptora:id,nombre,proveedor', 'deuda.cliente:id,nombre_completo,documento'])
-            ->orderByDesc('fecha_pago')
+        $paymentsPaginator = $this->basePaymentsQuery($start, $end, $accountId, $paymentStatus)
+            ->with(['receivingAccount:id,name,provider', 'debt.client:id,full_name,document_number'])
+            ->orderByDesc('payment_date')
             ->orderByDesc('id')
-            ->paginate(25, ['*'], 'pagos_page')
+            ->paginate(25, ['*'], 'payments_page')
             ->withQueryString()
-            ->through(fn (PagoRecibido $pago): array => [
-                'id' => $pago->id,
-                'fecha_pago' => $pago->fecha_pago->setTimezone($tz)->format('Y-m-d H:i'),
-                'pagador_raw' => $pago->pagador_raw ?? 'Sin identificar',
-                'cliente_nombre' => $pago->deuda?->cliente?->nombre_completo ?? '-',
-                'cliente_documento' => $pago->deuda?->cliente?->documento ?? '-',
-                'concepto' => $pago->deuda?->concepto ?? '-',
-                'proveedor' => $pago->proveedor,
-                'cuenta_nombre' => $pago->cuentaReceptora?->nombre ?? 'Sin cuenta',
-                'monto_cents' => (int) ($pago->monto_cents ?? 0),
-                'estado' => $pago->estado->value,
-                'motivo_revision' => $pago->motivo_revision?->value ?? '-',
+            ->through(fn (ReceivedPayment $payment): array => [
+                'id' => $payment->id,
+                'payment_date' => $payment->payment_date->setTimezone($tz)->format('Y-m-d H:i'),
+                'payer_raw' => $payment->payer_raw ?? 'Sin identificar',
+                'client_name' => $payment->debt?->client?->full_name ?? '-',
+                'client_document' => $payment->debt?->client?->document_number ?? '-',
+                'concept' => $payment->debt?->concept ?? '-',
+                'provider' => $payment->provider,
+                'account_name' => $payment->receivingAccount?->name ?? 'Sin cuenta',
+                'amount_cents' => (int) ($payment->amount_cents ?? 0),
+                'status' => $payment->status->value,
+                'review_reason' => $payment->review_reason?->value ?? '-',
             ]);
 
-        $deudasPaginator = $this->baseDeudasQuery($inicio, $fin)
-            ->with('cliente:id,nombre_completo,documento,telefono')
-            ->orderBy('vencimiento')
+        $debtsPaginator = $this->baseDebtsQuery($start, $end)
+            ->with('client:id,full_name,document_number,phone')
+            ->orderBy('due_date')
             ->orderByDesc('id')
-            ->paginate(25, ['*'], 'deudas_page')
+            ->paginate(25, ['*'], 'debts_page')
             ->withQueryString()
-            ->through(function (Deuda $deuda) use ($hoy): array {
-                $isOpen = in_array($deuda->estado, [DeudaEstado::Pendiente, DeudaEstado::EnVerificacion], true);
-                $diasAtraso = $isOpen && $deuda->vencimiento->lt($hoy)
-                    ? (int) $deuda->vencimiento->diffInDays($hoy)
+            ->through(function (Debt $debt) use ($today): array {
+                $isOpen = in_array($debt->status, [DebtStatus::Pending, DebtStatus::UnderReview], true);
+                $daysOverdue = $isOpen && $debt->due_date->lt($today)
+                    ? (int) $debt->due_date->diffInDays($today)
                     : 0;
 
                 return [
-                    'id' => $deuda->id,
-                    'cliente_nombre' => $deuda->cliente?->nombre_completo ?? 'Sin cliente',
-                    'cliente_documento' => $deuda->cliente?->documento ?? '-',
-                    'cliente_telefono' => $deuda->cliente?->telefono ?? '-',
-                    'concepto' => $deuda->concepto,
-                    'vencimiento' => $deuda->vencimiento->format('Y-m-d'),
-                    'dias_atraso' => $diasAtraso,
-                    'estado' => $deuda->estado->value,
-                    'monto_cents' => (int) $deuda->monto_cents,
+                    'id' => $debt->id,
+                    'client_name' => $debt->client?->full_name ?? 'Sin cliente',
+                    'client_document' => $debt->client?->document_number ?? '-',
+                    'client_phone' => $debt->client?->phone ?? '-',
+                    'concept' => $debt->concept,
+                    'due_date' => $debt->due_date->format('Y-m-d'),
+                    'days_overdue' => $daysOverdue,
+                    'status' => $debt->status->value,
+                    'amount_cents' => (int) $debt->amount_cents,
                 ];
             });
 
         return [
-            'filtros' => [
-                'desde' => $inicio->format('Y-m-d'),
-                'hasta' => $fin->format('Y-m-d'),
-                'cuenta_id' => $cuentaId,
-                'estado_pago' => $estadoPago ?? 'todos',
+            'filters' => [
+                'from' => $start->format('Y-m-d'),
+                'to' => $end->format('Y-m-d'),
+                'account_id' => $accountId,
+                'payment_status' => $paymentStatus ?? 'all',
             ],
-            'resumen' => $resumen,
-            'porCuenta' => $porCuenta,
-            'cuentas' => $cuentas,
-            'pagos' => $pagosPaginator,
-            'deudas' => $deudasPaginator,
-            'cierreDiario' => $this->buildCierreDiario($fin->format('Y-m-d')),
+            'summary' => $summary,
+            'byAccount' => $byAccount,
+            'accounts' => $accounts,
+            'payments' => $paymentsPaginator,
+            'debts' => $debtsPaginator,
+            'dailyClosing' => $this->buildDailyClosing($end->format('Y-m-d')),
             'aging' => $this->buildAgingReport(),
             'forecast30d' => $this->buildCashflowForecast30d(),
         ];
@@ -102,41 +103,41 @@ final class ReportService
     public function buildAgingReport(): array
     {
         $today = CarbonImmutable::now('America/Lima')->startOfDay();
-        $openStates = [DeudaEstado::Pendiente->value, DeudaEstado::ParcialmentePagada->value, DeudaEstado::EnVerificacion->value];
+        $openStates = [DebtStatus::Pending->value, DebtStatus::PartiallyPaid->value, DebtStatus::UnderReview->value];
 
         $buckets = [
-            'al_dia' => ['key' => 'al_dia', 'label' => 'Al día', 'count' => 0, 'total_cents' => 0],
+            'current' => ['key' => 'current', 'label' => 'Al día', 'count' => 0, 'total_cents' => 0],
             'd1_30' => ['key' => 'd1_30', 'label' => '1 a 30 días', 'count' => 0, 'total_cents' => 0],
             'd31_60' => ['key' => 'd31_60', 'label' => '31 a 60 días', 'count' => 0, 'total_cents' => 0],
             'd61_90' => ['key' => 'd61_90', 'label' => '61 a 90 días', 'count' => 0, 'total_cents' => 0],
-            'd90_mas' => ['key' => 'd90_mas', 'label' => 'Más de 90 días', 'count' => 0, 'total_cents' => 0],
+            'd90_plus' => ['key' => 'd90_plus', 'label' => 'Más de 90 días', 'count' => 0, 'total_cents' => 0],
         ];
 
-        $deudas = Deuda::query()
-            ->whereIn('estado', $openStates)
-            ->get(['vencimiento', 'monto_cents', 'saldo_pendiente_cents']);
+        $debts = Debt::query()
+            ->whereIn('status', $openStates)
+            ->get(['due_date', 'amount_cents', 'pending_balance_cents']);
 
-        foreach ($deudas as $deuda) {
-            $saldo = $deuda->saldo_pendiente_cents > 0 ? $deuda->saldo_pendiente_cents : $deuda->monto_cents;
-            $dias = $deuda->vencimiento->lt($today) ? (int) $deuda->vencimiento->diffInDays($today) : 0;
+        foreach ($debts as $debt) {
+            $balance = $debt->pending_balance_cents > 0 ? $debt->pending_balance_cents : $debt->amount_cents;
+            $days = $debt->due_date->lt($today) ? (int) $debt->due_date->diffInDays($today) : 0;
 
             $key = match (true) {
-                $dias === 0 => 'al_dia',
-                $dias <= 30 => 'd1_30',
-                $dias <= 60 => 'd31_60',
-                $dias <= 90 => 'd61_90',
-                default => 'd90_mas',
+                $days === 0 => 'current',
+                $days <= 30 => 'd1_30',
+                $days <= 60 => 'd31_60',
+                $days <= 90 => 'd61_90',
+                default => 'd90_plus',
             };
 
             $buckets[$key]['count']++;
-            $buckets[$key]['total_cents'] += $saldo;
+            $buckets[$key]['total_cents'] += $balance;
         }
 
         $totalCents = array_sum(array_column($buckets, 'total_cents'));
 
         return [
             'total_cents' => (int) $totalCents,
-            'tramos' => array_values($buckets),
+            'buckets' => array_values($buckets),
         ];
     }
 
@@ -144,128 +145,128 @@ final class ReportService
     {
         $today = CarbonImmutable::now('America/Lima')->startOfDay();
         $horizon = $today->addDays(30);
-        $openStates = [DeudaEstado::Pendiente->value, DeudaEstado::ParcialmentePagada->value];
+        $openStates = [DebtStatus::Pending->value, DebtStatus::PartiallyPaid->value];
 
-        $cuotasCents = (int) Deuda::query()
-            ->whereIn('estado', $openStates)
-            ->whereBetween('vencimiento', [$today->toDateString(), $horizon->toDateString()])
-            ->sum('saldo_pendiente_cents');
+        $installmentsCents = (int) Debt::query()
+            ->whereIn('status', $openStates)
+            ->whereBetween('due_date', [$today->toDateString(), $horizon->toDateString()])
+            ->sum('pending_balance_cents');
 
-        $cuotasCount = Deuda::query()
-            ->whereIn('estado', $openStates)
-            ->whereBetween('vencimiento', [$today->toDateString(), $horizon->toDateString()])
+        $installmentsCount = Debt::query()
+            ->whereIn('status', $openStates)
+            ->whereBetween('due_date', [$today->toDateString(), $horizon->toDateString()])
             ->count();
 
-        $suscripciones = \App\Models\Suscripcion::query()
-            ->with('plan:id,monto_cents')
-            ->where('estado', 'activa')
-            ->whereBetween('proximo_vencimiento', [$today->toDateString(), $horizon->toDateString()])
+        $subscriptions = Subscription::query()
+            ->with('plan:id,amount_cents')
+            ->where('status', 'active')
+            ->whereBetween('next_due_date', [$today->toDateString(), $horizon->toDateString()])
             ->get();
 
-        $recurrenteCents = 0;
-        foreach ($suscripciones as $sub) {
-            $recurrenteCents += (int) ($sub->monto_personalizado_cents ?? $sub->plan?->monto_cents ?? 0);
+        $recurringCents = 0;
+        foreach ($subscriptions as $sub) {
+            $recurringCents += (int) ($sub->custom_amount_cents ?? $sub->plan?->amount_cents ?? 0);
         }
 
         return [
-            'desde' => $today->format('Y-m-d'),
-            'hasta' => $horizon->format('Y-m-d'),
-            'cuotas_proximas_cents' => $cuotasCents,
-            'cuotas_proximas_count' => $cuotasCount,
-            'suscripciones_proximas_cents' => $recurrenteCents,
-            'suscripciones_proximas_count' => $suscripciones->count(),
-            'total_proyectado_cents' => $cuotasCents + $recurrenteCents,
+            'from' => $today->format('Y-m-d'),
+            'to' => $horizon->format('Y-m-d'),
+            'upcoming_debts_cents' => $installmentsCents,
+            'upcoming_debts_count' => $installmentsCount,
+            'upcoming_subscriptions_cents' => $recurringCents,
+            'upcoming_subscriptions_count' => $subscriptions->count(),
+            'projected_total_cents' => $installmentsCents + $recurringCents,
         ];
     }
 
-    public function buildCierreDiario(string $fecha): array
+    public function buildDailyClosing(string $date): array
     {
         $tz = 'America/Lima';
-        $inicio = CarbonImmutable::parse($fecha, $tz)->startOfDay();
-        $fin = $inicio->endOfDay();
+        $start = CarbonImmutable::parse($date, $tz)->startOfDay();
+        $end = $start->endOfDay();
 
-        $porCanal = PagoRecibido::query()
-            ->whereIn('estado', [PagoEstado::AutoConciliado, PagoEstado::Asignado])
-            ->whereBetween('fecha_pago', [$inicio, $fin])
-            ->selectRaw('proveedor, count(*) as cantidad, coalesce(sum(monto_cents), 0) as total_cents')
-            ->groupBy('proveedor')
+        $byChannel = ReceivedPayment::query()
+            ->whereIn('status', [PaymentStatus::AutoReconciled, PaymentStatus::Assigned])
+            ->whereBetween('payment_date', [$start, $end])
+            ->selectRaw('provider, count(*) as quantity, coalesce(sum(amount_cents), 0) as total_cents')
+            ->groupBy('provider')
             ->get()
             ->map(fn ($row): array => [
-                'canal' => ucfirst((string) $row->proveedor),
-                'origen' => 'Conciliación digital',
-                'cantidad' => (int) $row->cantidad,
+                'channel' => ucfirst((string) $row->provider),
+                'source' => 'Conciliación digital',
+                'quantity' => (int) $row->quantity,
                 'total_cents' => (int) $row->total_cents,
             ])
             ->all();
 
-        $manualesRaw = AuditoriaEvento::query()
-            ->where('evento', 'deuda.pago_manual')
-            ->whereBetween('created_at', [$inicio, $fin])
+        $rawManuals = AuditEvent::query()
+            ->where('event', 'debt.manual_payment')
+            ->whereBetween('created_at', [$start, $end])
             ->get(['metadata']);
 
         $manualBuckets = [];
-        foreach ($manualesRaw as $ev) {
-            $metodo = (string) ($ev->metadata['metodo'] ?? 'efectivo');
-            $monto = (int) ($ev->metadata['monto_cents'] ?? 0);
-            if (! isset($manualBuckets[$metodo])) {
-                $manualBuckets[$metodo] = ['cantidad' => 0, 'total_cents' => 0];
+        foreach ($rawManuals as $ev) {
+            $method = (string) ($ev->metadata['method'] ?? 'cash');
+            $amount = (int) ($ev->metadata['amount_cents'] ?? 0);
+            if (! isset($manualBuckets[$method])) {
+                $manualBuckets[$method] = ['quantity' => 0, 'total_cents' => 0];
             }
-            $manualBuckets[$metodo]['cantidad']++;
-            $manualBuckets[$metodo]['total_cents'] += $monto;
+            $manualBuckets[$method]['quantity']++;
+            $manualBuckets[$method]['total_cents'] += $amount;
         }
 
-        $metodoLabels = [
-            'efectivo' => 'Efectivo en caja',
-            'transferencia' => 'Transferencia manual',
+        $methodLabels = [
+            'cash' => 'Efectivo en caja',
+            'transfer' => 'Transferencia manual',
             'yape_manual' => 'Yape manual',
             'plin_manual' => 'Plin manual',
-            'saldo_favor' => 'Saldo a favor aplicado',
+            'credit_balance' => 'Saldo a favor aplicado',
         ];
 
-        $porManual = [];
-        foreach ($manualBuckets as $metodo => $stats) {
-            $porManual[] = [
-                'canal' => $metodoLabels[$metodo] ?? ucfirst($metodo),
-                'origen' => 'Caja manual',
-                'cantidad' => $stats['cantidad'],
+        $byManual = [];
+        foreach ($manualBuckets as $method => $stats) {
+            $byManual[] = [
+                'channel' => $methodLabels[$method] ?? ucfirst($method),
+                'source' => 'Caja manual',
+                'quantity' => $stats['quantity'],
                 'total_cents' => $stats['total_cents'],
             ];
         }
 
-        $lineas = array_merge($porCanal, $porManual);
-        $totalDiaCents = array_sum(array_column($lineas, 'total_cents'));
-        $totalOperaciones = array_sum(array_column($lineas, 'cantidad'));
+        $lines = array_merge($byChannel, $byManual);
+        $dayTotalCents = array_sum(array_column($lines, 'total_cents'));
+        $totalOperations = array_sum(array_column($lines, 'quantity'));
 
         return [
-            'fecha' => $inicio->format('Y-m-d'),
-            'total_cents' => (int) $totalDiaCents,
-            'operaciones_count' => (int) $totalOperaciones,
-            'lineas' => $lineas,
+            'date' => $start->format('Y-m-d'),
+            'total_cents' => (int) $dayTotalCents,
+            'operations_count' => (int) $totalOperations,
+            'lines' => $lines,
         ];
     }
 
-    public function exportCierreDiarioExcel(string $fecha): StreamedResponse
+    public function exportDailyClosingExcel(string $date): StreamedResponse
     {
-        $cierre = $this->buildCierreDiario($fecha);
+        $closing = $this->buildDailyClosing($date);
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Cierre diario');
         $sheet->fromArray([
             ['Kobra - Cierre de caja diario'],
-            ['Fecha', $cierre['fecha']],
-            ['Total recaudado', MoneyParser::formatCents($cierre['total_cents'])],
-            ['Operaciones', $cierre['operaciones_count']],
+            ['Fecha', $closing['date']],
+            ['Total recaudado', MoneyParser::formatCents($closing['total_cents'])],
+            ['Operaciones', $closing['operations_count']],
             [''],
             ['Canal / Método', 'Origen', 'Operaciones', 'Total (S/)'],
         ], null, 'A1');
 
         $row = 7;
-        foreach ($cierre['lineas'] as $linea) {
+        foreach ($closing['lines'] as $line) {
             $sheet->fromArray([
-                $linea['canal'],
-                $linea['origen'],
-                $linea['cantidad'],
-                $this->centsToDecimalString($linea['total_cents']),
+                $line['channel'],
+                $line['source'],
+                $line['quantity'],
+                $this->centsToDecimalString($line['total_cents']),
             ], null, 'A'.$row);
             $row++;
         }
@@ -273,49 +274,49 @@ final class ReportService
         $this->styleHeaderRow($sheet, 'A6:D6');
         $this->autoSizeColumns($sheet, ['A', 'B', 'C', 'D']);
 
-        return $this->streamSpreadsheet($spreadsheet, 'cierre-caja-'.$cierre['fecha'].'.xlsx');
+        return $this->streamSpreadsheet($spreadsheet, 'cierre-caja-'.$closing['date'].'.xlsx');
     }
 
-    public function exportCobranzasExcel(
-        string $desde,
-        string $hasta,
-        ?string $cuentaId = null,
-        ?string $estadoPago = null,
+    public function exportCollectionsExcel(
+        string $from,
+        string $to,
+        ?string $accountId = null,
+        ?string $paymentStatus = null,
     ): StreamedResponse {
         $tz = 'America/Lima';
-        $inicio = CarbonImmutable::parse($desde, $tz)->startOfDay();
-        $fin = CarbonImmutable::parse($hasta, $tz)->endOfDay();
-        $hoyDate = CarbonImmutable::now($tz)->startOfDay()->format('Y-m-d');
+        $start = CarbonImmutable::parse($from, $tz)->startOfDay();
+        $end = CarbonImmutable::parse($to, $tz)->endOfDay();
+        $todayDate = CarbonImmutable::now($tz)->startOfDay()->format('Y-m-d');
 
-        $resumen = $this->computeSummary($inicio, $fin, $hoyDate, $cuentaId, $estadoPago);
-        $cuentas = CuentaReceptora::query()->orderBy('nombre')->get(['id', 'nombre', 'proveedor']);
-        $porCuenta = $this->computePorCuenta($inicio, $fin, $cuentaId, $estadoPago, $cuentas);
+        $summary = $this->computeSummary($start, $end, $todayDate, $accountId, $paymentStatus);
+        $accounts = ReceivingAccount::query()->orderBy('name')->get(['id', 'name', 'provider']);
+        $byAccount = $this->computeByAccount($start, $end, $accountId, $paymentStatus, $accounts);
 
         $spreadsheet = new Spreadsheet;
         $summarySheet = $spreadsheet->getActiveSheet();
         $summarySheet->setTitle('Resumen');
         $summarySheet->fromArray([
             ['Reporte de cobranzas'],
-            ['Periodo', $inicio->format('Y-m-d').' al '.$fin->format('Y-m-d')],
+            ['Periodo', $start->format('Y-m-d').' al '.$end->format('Y-m-d')],
             [''],
             ['Indicador', 'Valor'],
-            ['Total cobrado', MoneyParser::formatCents($resumen['cobrado_cents'])],
-            ['Pagos conciliados', $resumen['pagos_conciliados_count']],
-            ['Conciliacion automatica', $resumen['pagos_auto_count']],
-            ['Conciliacion manual', $resumen['pagos_manual_count']],
-            ['En revision', MoneyParser::formatCents($resumen['en_revision_cents'])],
-            ['Ignorados', MoneyParser::formatCents($resumen['ignorado_cents'])],
+            ['Total cobrado', MoneyParser::formatCents($summary['collected_cents'])],
+            ['Pagos conciliados', $summary['reconciled_payments_count']],
+            ['Conciliación automática', $summary['auto_payments_count']],
+            ['Conciliación manual', $summary['manual_payments_count']],
+            ['En revisión', MoneyParser::formatCents($summary['in_review_cents'])],
+            ['Ignorados', MoneyParser::formatCents($summary['ignored_cents'])],
             [''],
             ['Cuenta receptora', 'Proveedor', 'Cantidad', 'Total cobrado'],
         ], null, 'A1');
 
         $rowIndex = 13;
-        foreach ($porCuenta as $cuenta) {
+        foreach ($byAccount as $account) {
             $summarySheet->fromArray([
-                $cuenta['nombre'],
-                ucfirst($cuenta['proveedor']),
-                $cuenta['cantidad'],
-                MoneyParser::formatCents($cuenta['cobrado_cents']),
+                $account['name'],
+                ucfirst($account['provider']),
+                $account['quantity'],
+                MoneyParser::formatCents($account['collected_cents']),
             ], null, 'A'.$rowIndex);
             $rowIndex++;
         }
@@ -340,23 +341,23 @@ final class ReportService
         ], null, 'A1');
 
         $detailRow = 2;
-        $this->basePagosQuery($inicio, $fin, $cuentaId, $estadoPago)
-            ->with(['cuentaReceptora:id,nombre,proveedor', 'deuda.cliente:id,nombre_completo,documento'])
-            ->orderByDesc('fecha_pago')
+        $this->basePaymentsQuery($start, $end, $accountId, $paymentStatus)
+            ->with(['receivingAccount:id,name,provider', 'debt.client:id,full_name,document_number'])
+            ->orderByDesc('payment_date')
             ->orderByDesc('id')
             ->chunk(500, function ($chunk) use ($detailSheet, &$detailRow, $tz): void {
-                foreach ($chunk as $pago) {
+                foreach ($chunk as $payment) {
                     $detailSheet->fromArray([
-                        $pago->fecha_pago->setTimezone($tz)->format('Y-m-d H:i'),
-                        $pago->pagador_raw ?? 'Sin identificar',
-                        $pago->deuda?->cliente?->nombre_completo ?? '-',
-                        $pago->deuda?->cliente?->documento ?? '-',
-                        $pago->deuda?->concepto ?? '-',
-                        ucfirst($pago->proveedor),
-                        $pago->cuentaReceptora?->nombre ?? 'Sin cuenta',
-                        $this->formatPagoEstado($pago->estado->value),
-                        $pago->motivo_revision?->value ?? '-',
-                        $this->centsToDecimalString((int) ($pago->monto_cents ?? 0)),
+                        $payment->payment_date->setTimezone($tz)->format('Y-m-d H:i'),
+                        $payment->payer_raw ?? 'Sin identificar',
+                        $payment->debt?->client?->full_name ?? '-',
+                        $payment->debt?->client?->document_number ?? '-',
+                        $payment->debt?->concept ?? '-',
+                        ucfirst($payment->provider),
+                        $payment->receivingAccount?->name ?? 'Sin cuenta',
+                        $this->formatPaymentStatus($payment->status->value),
+                        $payment->review_reason?->value ?? '-',
+                        $this->centsToDecimalString((int) ($payment->amount_cents ?? 0)),
                     ], null, 'A'.$detailRow);
                     $detailRow++;
                 }
@@ -365,34 +366,34 @@ final class ReportService
         $this->styleHeaderRow($detailSheet, 'A1:J1');
         $this->autoSizeColumns($detailSheet, ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']);
 
-        $filename = 'reporte-cobranzas-'.$inicio->format('Y-m-d').'-a-'.$fin->format('Y-m-d').'.xlsx';
+        $filename = 'reporte-cobranzas-'.$start->format('Y-m-d').'-a-'.$end->format('Y-m-d').'.xlsx';
 
         return $this->streamSpreadsheet($spreadsheet, $filename);
     }
 
-    public function exportDeudasExcel(string $desde, string $hasta): StreamedResponse
+    public function exportDebtsExcel(string $from, string $to): StreamedResponse
     {
         $tz = 'America/Lima';
-        $inicio = CarbonImmutable::parse($desde, $tz)->startOfDay();
-        $fin = CarbonImmutable::parse($hasta, $tz)->endOfDay();
-        $hoy = CarbonImmutable::now($tz)->startOfDay();
+        $start = CarbonImmutable::parse($from, $tz)->startOfDay();
+        $end = CarbonImmutable::parse($to, $tz)->endOfDay();
+        $today = CarbonImmutable::now($tz)->startOfDay();
 
-        $resumen = $this->computeSummary($inicio, $fin, $hoy->format('Y-m-d'));
+        $summary = $this->computeSummary($start, $end, $today->format('Y-m-d'));
 
         $spreadsheet = new Spreadsheet;
         $summarySheet = $spreadsheet->getActiveSheet();
         $summarySheet->setTitle('Resumen');
         $summarySheet->fromArray([
             ['Reporte de deudas y morosidad'],
-            ['Periodo de vencimiento', $inicio->format('Y-m-d').' al '.$fin->format('Y-m-d')],
+            ['Periodo de vencimiento', $start->format('Y-m-d').' al '.$end->format('Y-m-d')],
             [''],
             ['Indicador', 'Valor'],
-            ['Total pendiente', MoneyParser::formatCents($resumen['pendiente_cents'])],
-            ['Total vencido', MoneyParser::formatCents($resumen['vencido_cents'])],
-            ['Cuotas totales', $resumen['deudas_total_count']],
-            ['Cuotas pendientes', $resumen['deudas_pendientes_count']],
-            ['Cuotas vencidas', $resumen['deudas_vencidas_count']],
-            ['Tasa de recaudacion', $resumen['tasa_recaudacion'].'%'],
+            ['Total pendiente', MoneyParser::formatCents($summary['pending_cents'])],
+            ['Total vencido', MoneyParser::formatCents($summary['overdue_cents'])],
+            ['Cuotas totales', $summary['debts_total_count']],
+            ['Cuotas pendientes', $summary['debts_pending_count']],
+            ['Cuotas vencidas', $summary['debts_overdue_count']],
+            ['Tasa de recaudación', $summary['collection_rate'].'%'],
         ], null, 'A1');
 
         $this->styleHeaderRow($summarySheet, 'A4:B4');
@@ -403,35 +404,35 @@ final class ReportService
         $detailSheet->fromArray([
             'Cliente',
             'DNI / RUC',
-            'Telefono',
+            'Teléfono',
             'Concepto',
             'Vencimiento',
-            'Dias de atraso',
+            'Días de atraso',
             'Estado',
             'Monto (S/)',
         ], null, 'A1');
 
         $detailRow = 2;
-        $this->baseDeudasQuery($inicio, $fin)
-            ->with('cliente:id,nombre_completo,documento,telefono')
-            ->orderBy('vencimiento')
+        $this->baseDebtsQuery($start, $end)
+            ->with('client:id,full_name,document_number,phone')
+            ->orderBy('due_date')
             ->orderByDesc('id')
-            ->chunk(500, function ($chunk) use ($detailSheet, &$detailRow, $hoy): void {
-                foreach ($chunk as $deuda) {
-                    $isOpen = in_array($deuda->estado, [DeudaEstado::Pendiente, DeudaEstado::EnVerificacion], true);
-                    $diasAtraso = $isOpen && $deuda->vencimiento->lt($hoy)
-                        ? (int) $deuda->vencimiento->diffInDays($hoy)
+            ->chunk(500, function ($chunk) use ($detailSheet, &$detailRow, $today): void {
+                foreach ($chunk as $debt) {
+                    $isOpen = in_array($debt->status, [DebtStatus::Pending, DebtStatus::UnderReview], true);
+                    $daysOverdue = $isOpen && $debt->due_date->lt($today)
+                        ? (int) $debt->due_date->diffInDays($today)
                         : 0;
 
                     $detailSheet->fromArray([
-                        $deuda->cliente?->nombre_completo ?? 'Sin cliente',
-                        $deuda->cliente?->documento ?? '-',
-                        $deuda->cliente?->telefono ?? '-',
-                        $deuda->concepto,
-                        $deuda->vencimiento->format('Y-m-d'),
-                        $diasAtraso,
-                        $this->formatDeudaEstado($deuda->estado->value, $diasAtraso),
-                        $this->centsToDecimalString((int) $deuda->monto_cents),
+                        $debt->client?->full_name ?? 'Sin cliente',
+                        $debt->client?->document_number ?? '-',
+                        $debt->client?->phone ?? '-',
+                        $debt->concept,
+                        $debt->due_date->format('Y-m-d'),
+                        $daysOverdue,
+                        $this->formatDebtStatus($debt->status->value, $daysOverdue),
+                        $this->centsToDecimalString((int) $debt->amount_cents),
                     ], null, 'A'.$detailRow);
                     $detailRow++;
                 }
@@ -440,128 +441,128 @@ final class ReportService
         $this->styleHeaderRow($detailSheet, 'A1:H1');
         $this->autoSizeColumns($detailSheet, ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']);
 
-        $filename = 'reporte-deudas-'.$inicio->format('Y-m-d').'-a-'.$fin->format('Y-m-d').'.xlsx';
+        $filename = 'reporte-deudas-'.$start->format('Y-m-d').'-a-'.$end->format('Y-m-d').'.xlsx';
 
         return $this->streamSpreadsheet($spreadsheet, $filename);
     }
 
-    private function basePagosQuery(
-        CarbonImmutable $inicio,
-        CarbonImmutable $fin,
-        ?string $cuentaId = null,
-        ?string $estadoPago = null,
+    private function basePaymentsQuery(
+        CarbonImmutable $start,
+        CarbonImmutable $end,
+        ?string $accountId = null,
+        ?string $paymentStatus = null,
     ): Builder {
-        return PagoRecibido::query()
-            ->whereBetween('fecha_pago', [$inicio, $fin])
-            ->when($cuentaId !== null, fn (Builder $query) => $query->where('cuenta_receptora_id', $cuentaId))
+        return ReceivedPayment::query()
+            ->whereBetween('payment_date', [$start, $end])
+            ->when($accountId !== null, fn (Builder $query) => $query->where('receiving_account_id', $accountId))
             ->when(
-                $estadoPago !== null && $estadoPago !== '' && $estadoPago !== 'todos',
-                fn (Builder $query) => $query->where('estado', $estadoPago)
+                $paymentStatus !== null && $paymentStatus !== '' && $paymentStatus !== 'all',
+                fn (Builder $query) => $query->where('status', $paymentStatus)
             );
     }
 
-    private function baseDeudasQuery(CarbonImmutable $inicio, CarbonImmutable $fin): Builder
+    private function baseDebtsQuery(CarbonImmutable $start, CarbonImmutable $end): Builder
     {
-        return Deuda::query()
-            ->whereBetween('vencimiento', [$inicio->format('Y-m-d'), $fin->format('Y-m-d')]);
+        return Debt::query()
+            ->whereBetween('due_date', [$start->format('Y-m-d'), $end->format('Y-m-d')]);
     }
 
     private function computeSummary(
-        CarbonImmutable $inicio,
-        CarbonImmutable $fin,
-        string $hoyDate,
-        ?string $cuentaId = null,
-        ?string $estadoPago = null,
+        CarbonImmutable $start,
+        CarbonImmutable $end,
+        string $todayDate,
+        ?string $accountId = null,
+        ?string $paymentStatus = null,
     ): array {
-        $auto = PagoEstado::AutoConciliado->value;
-        $asignado = PagoEstado::Asignado->value;
-        $enRevision = PagoEstado::EnRevision->value;
-        $ignorado = PagoEstado::Ignorado->value;
+        $auto = PaymentStatus::AutoReconciled->value;
+        $assigned = PaymentStatus::Assigned->value;
+        $inReview = PaymentStatus::InReview->value;
+        $ignored = PaymentStatus::Ignored->value;
 
-        $pagosAgg = $this->basePagosQuery($inicio, $fin, $cuentaId, $estadoPago)
+        $paymentsAgg = $this->basePaymentsQuery($start, $end, $accountId, $paymentStatus)
             ->selectRaw(
-                'count(*) as pagos_total_count,
-                coalesce(sum(case when estado in (?, ?) then monto_cents else 0 end), 0) as cobrado_cents,
-                coalesce(sum(case when estado = ? then monto_cents else 0 end), 0) as en_revision_cents,
-                coalesce(sum(case when estado = ? then monto_cents else 0 end), 0) as ignorado_cents,
-                sum(case when estado in (?, ?) then 1 else 0 end) as pagos_conciliados_count,
-                sum(case when estado = ? then 1 else 0 end) as pagos_auto_count,
-                sum(case when estado = ? then 1 else 0 end) as pagos_manual_count,
-                sum(case when estado = ? then 1 else 0 end) as pagos_revision_count',
-                [$auto, $asignado, $enRevision, $ignorado, $auto, $asignado, $auto, $asignado, $enRevision]
+                'count(*) as payments_total_count,
+                coalesce(sum(case when status in (?, ?) then amount_cents else 0 end), 0) as collected_cents,
+                coalesce(sum(case when status = ? then amount_cents else 0 end), 0) as in_review_cents,
+                coalesce(sum(case when status = ? then amount_cents else 0 end), 0) as ignored_cents,
+                sum(case when status in (?, ?) then 1 else 0 end) as reconciled_payments_count,
+                sum(case when status = ? then 1 else 0 end) as auto_payments_count,
+                sum(case when status = ? then 1 else 0 end) as manual_payments_count,
+                sum(case when status = ? then 1 else 0 end) as review_payments_count',
+                [$auto, $assigned, $inReview, $ignored, $auto, $assigned, $auto, $assigned, $inReview]
             )
             ->first();
 
-        $pendiente = DeudaEstado::Pendiente->value;
-        $enVerificacion = DeudaEstado::EnVerificacion->value;
-        $pagada = DeudaEstado::Pagada->value;
+        $pending = DebtStatus::Pending->value;
+        $underReview = DebtStatus::UnderReview->value;
+        $paid = DebtStatus::Paid->value;
 
-        $deudasAgg = $this->baseDeudasQuery($inicio, $fin)
+        $debtsAgg = $this->baseDebtsQuery($start, $end)
             ->selectRaw(
-                'count(*) as deudas_total_count,
-                coalesce(sum(monto_cents), 0) as deudas_total_cents,
-                coalesce(sum(case when estado = ? then monto_cents else 0 end), 0) as deudas_pagadas_cents,
-                coalesce(sum(case when estado in (?, ?) then monto_cents else 0 end), 0) as pendiente_cents,
-                coalesce(sum(case when estado in (?, ?) and vencimiento < ? then monto_cents else 0 end), 0) as vencido_cents,
-                sum(case when estado in (?, ?) then 1 else 0 end) as deudas_pendientes_count,
-                sum(case when estado in (?, ?) and vencimiento < ? then 1 else 0 end) as deudas_vencidas_count',
+                'count(*) as debts_total_count,
+                coalesce(sum(amount_cents), 0) as debts_total_cents,
+                coalesce(sum(case when status = ? then amount_cents else 0 end), 0) as debts_paid_cents,
+                coalesce(sum(case when status in (?, ?) then amount_cents else 0 end), 0) as pending_cents,
+                coalesce(sum(case when status in (?, ?) and due_date < ? then amount_cents else 0 end), 0) as overdue_cents,
+                sum(case when status in (?, ?) then 1 else 0 end) as debts_pending_count,
+                sum(case when status in (?, ?) and due_date < ? then 1 else 0 end) as debts_overdue_count',
                 [
-                    $pagada,
-                    $pendiente, $enVerificacion,
-                    $pendiente, $enVerificacion, $hoyDate,
-                    $pendiente, $enVerificacion,
-                    $pendiente, $enVerificacion, $hoyDate,
+                    $paid,
+                    $pending, $underReview,
+                    $pending, $underReview, $todayDate,
+                    $pending, $underReview,
+                    $pending, $underReview, $todayDate,
                 ]
             )
             ->first();
 
-        $deudasTotalCents = (int) ($deudasAgg->deudas_total_cents ?? 0);
-        $deudasPagadasCents = (int) ($deudasAgg->deudas_pagadas_cents ?? 0);
-        $tasaRecaudacion = $deudasTotalCents > 0
-            ? (int) round(($deudasPagadasCents / $deudasTotalCents) * 100)
+        $debtsTotalCents = (int) ($debtsAgg->debts_total_cents ?? 0);
+        $debtsPaidCents = (int) ($debtsAgg->debts_paid_cents ?? 0);
+        $collectionRate = $debtsTotalCents > 0
+            ? (int) round(($debtsPaidCents / $debtsTotalCents) * 100)
             : 0;
 
         return [
-            'cobrado_cents' => (int) ($pagosAgg->cobrado_cents ?? 0),
-            'en_revision_cents' => (int) ($pagosAgg->en_revision_cents ?? 0),
-            'ignorado_cents' => (int) ($pagosAgg->ignorado_cents ?? 0),
-            'pendiente_cents' => (int) ($deudasAgg->pendiente_cents ?? 0),
-            'vencido_cents' => (int) ($deudasAgg->vencido_cents ?? 0),
-            'pagos_total_count' => (int) ($pagosAgg->pagos_total_count ?? 0),
-            'pagos_conciliados_count' => (int) ($pagosAgg->pagos_conciliados_count ?? 0),
-            'pagos_auto_count' => (int) ($pagosAgg->pagos_auto_count ?? 0),
-            'pagos_manual_count' => (int) ($pagosAgg->pagos_manual_count ?? 0),
-            'pagos_revision_count' => (int) ($pagosAgg->pagos_revision_count ?? 0),
-            'deudas_total_count' => (int) ($deudasAgg->deudas_total_count ?? 0),
-            'deudas_pendientes_count' => (int) ($deudasAgg->deudas_pendientes_count ?? 0),
-            'deudas_vencidas_count' => (int) ($deudasAgg->deudas_vencidas_count ?? 0),
-            'tasa_recaudacion' => $tasaRecaudacion,
+            'collected_cents' => (int) ($paymentsAgg->collected_cents ?? 0),
+            'in_review_cents' => (int) ($paymentsAgg->in_review_cents ?? 0),
+            'ignored_cents' => (int) ($paymentsAgg->ignored_cents ?? 0),
+            'pending_cents' => (int) ($debtsAgg->pending_cents ?? 0),
+            'overdue_cents' => (int) ($debtsAgg->overdue_cents ?? 0),
+            'payments_total_count' => (int) ($paymentsAgg->payments_total_count ?? 0),
+            'reconciled_payments_count' => (int) ($paymentsAgg->reconciled_payments_count ?? 0),
+            'auto_payments_count' => (int) ($paymentsAgg->auto_payments_count ?? 0),
+            'manual_payments_count' => (int) ($paymentsAgg->manual_payments_count ?? 0),
+            'review_payments_count' => (int) ($paymentsAgg->review_payments_count ?? 0),
+            'debts_total_count' => (int) ($debtsAgg->debts_total_count ?? 0),
+            'debts_pending_count' => (int) ($debtsAgg->debts_pending_count ?? 0),
+            'debts_overdue_count' => (int) ($debtsAgg->debts_overdue_count ?? 0),
+            'collection_rate' => $collectionRate,
         ];
     }
 
-    private function computePorCuenta(
-        CarbonImmutable $inicio,
-        CarbonImmutable $fin,
-        ?string $cuentaId,
-        ?string $estadoPago,
-        $cuentas,
+    private function computeByAccount(
+        CarbonImmutable $start,
+        CarbonImmutable $end,
+        ?string $accountId,
+        ?string $paymentStatus,
+        $accounts,
     ): array {
-        $stats = $this->basePagosQuery($inicio, $fin, $cuentaId, $estadoPago)
-            ->whereIn('estado', [PagoEstado::AutoConciliado, PagoEstado::Asignado])
-            ->selectRaw('cuenta_receptora_id, coalesce(sum(monto_cents), 0) as cobrado_cents, count(*) as cantidad')
-            ->groupBy('cuenta_receptora_id')
+        $stats = $this->basePaymentsQuery($start, $end, $accountId, $paymentStatus)
+            ->whereIn('status', [PaymentStatus::AutoReconciled, PaymentStatus::Assigned])
+            ->selectRaw('receiving_account_id, coalesce(sum(amount_cents), 0) as collected_cents, count(*) as quantity')
+            ->groupBy('receiving_account_id')
             ->get()
-            ->keyBy('cuenta_receptora_id');
+            ->keyBy('receiving_account_id');
 
-        return $cuentas->map(function (CuentaReceptora $cuenta) use ($stats): array {
-            $row = $stats->get($cuenta->id);
+        return $accounts->map(function (ReceivingAccount $account) use ($stats): array {
+            $row = $stats->get($account->id);
 
             return [
-                'id' => $cuenta->id,
-                'nombre' => $cuenta->nombre,
-                'proveedor' => $cuenta->proveedor,
-                'cobrado_cents' => (int) ($row->cobrado_cents ?? 0),
-                'cantidad' => (int) ($row->cantidad ?? 0),
+                'id' => $account->id,
+                'name' => $account->name,
+                'provider' => $account->provider,
+                'collected_cents' => (int) ($row->collected_cents ?? 0),
+                'quantity' => (int) ($row->quantity ?? 0),
             ];
         })->values()->all();
     }
@@ -582,7 +583,7 @@ final class ReportService
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill' => [
                 'fillType' => Fill::FILL_SOLID,
-                'startColor' => ['rgb' => 'EA580C'],
+                'startColor' => ['rgb' => '18181B'],
             ],
         ]);
     }
@@ -604,25 +605,25 @@ final class ReportService
         return ($negative ? '-' : '').$integerPart.'.'.$decimalPart;
     }
 
-    private function formatPagoEstado(string $estado): string
+    private function formatPaymentStatus(string $status): string
     {
-        return match ($estado) {
-            'auto_conciliado' => 'Auto conciliado',
-            'asignado' => 'Asignado',
-            'ignorado' => 'Ignorado',
-            default => 'En revision',
+        return match ($status) {
+            'auto_reconciled' => 'Auto conciliado',
+            'assigned' => 'Asignado',
+            'ignored' => 'Ignorado',
+            default => 'En revisión',
         };
     }
 
-    private function formatDeudaEstado(string $estado, int $diasAtraso): string
+    private function formatDebtStatus(string $status, int $daysOverdue): string
     {
-        if ($estado === 'pagada') {
+        if ($status === 'paid') {
             return 'Pagada';
         }
-        if ($estado === 'en_verificacion') {
-            return 'En verificacion';
+        if ($status === 'under_review') {
+            return 'En verificación';
         }
-        if ($diasAtraso > 0) {
+        if ($daysOverdue > 0) {
             return 'Vencida';
         }
 

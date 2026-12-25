@@ -1,4 +1,4 @@
-import { Head, useForm, usePage } from '@inertiajs/react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowUpRight,
@@ -7,9 +7,15 @@ import {
     Clock,
     Copy,
     CreditCard,
+    Eye,
+    EyeOff,
     FileCheck2,
+    KeyRound,
     Lock,
+    LogOut,
+    MessageCircle,
     Printer,
+    QrCode,
     ReceiptText,
     Send,
     ShieldCheck,
@@ -21,6 +27,15 @@ import { FormField, errorRing, useClientValidation } from '@/components/FormFiel
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    Dialog,
+    DialogBody,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -41,120 +56,155 @@ import { cn, formatFechaCorta, formatProveedorLabel, formatSoles } from '@/lib/u
 import { v } from '@/lib/validation';
 import type { SharedProps } from '@/types';
 
-interface PortalDeuda {
+interface PortalDebt {
     id: string;
-    concepto: string;
-    monto_cents: number;
-    monto_pagado_cents: number;
-    saldo_pendiente_cents: number;
-    vencimiento: string;
-    vencida: boolean;
-    estado: string;
-    pagada_at: string | null;
+    concept: string;
+    amount_cents: number;
+    paid_amount_cents: number;
+    pending_balance_cents: number;
+    due_date: string;
+    is_overdue: boolean;
+    status: string;
+    paid_at: string | null;
 }
 
-interface PortalCuenta {
+interface PortalAccount {
     id: string;
-    nombre: string;
-    proveedor: string;
-    identificador: string;
-    titular: string | null;
+    name: string;
+    provider: string;
+    identifier: string;
+    owner: string | null;
+    qr_url?: string | null;
 }
 
 interface PortalVoucher {
     id: string;
-    deuda_concepto: string;
-    canal: string;
-    numero_operacion: string | null;
-    monto_cents: number;
-    estado: string;
-    motivo_rechazo: string | null;
+    debt_concept: string;
+    channel: string;
+    operation_number: string | null;
+    amount_cents: number;
+    status: string;
+    rejection_reason: string | null;
     created_at: string | null;
 }
 
 interface PortalProps {
     token: string;
-    empresa: {
-        nombre: string;
-        ruc: string | null;
+    company: {
+        name: string;
+        tax_id: string | null;
+        logo_url?: string | null;
+        portal_color?: string;
+        portal_message?: string | null;
+        support_whatsapp?: string | null;
     };
-    cliente: {
-        nombre_completo: string;
-        documento: string | null;
-        saldo_favor_cents: number;
+    client: {
+        full_name: string;
+        document_number: string | null;
+        credit_balance_cents: number;
+        has_portal_passcode?: boolean;
+        portal_passcode_type?: 'pin' | 'password' | null;
     };
-    pendienteCents: number;
-    vencidoCents?: number;
-    pagadoCents?: number;
-    deudas: PortalDeuda[];
-    cuentasPago?: PortalCuenta[];
+    needsPasscodeSetup?: boolean;
+    pendingCents: number;
+    overdueCents?: number;
+    paidCents?: number;
+    debts: PortalDebt[];
+    paymentAccounts?: PortalAccount[];
     vouchers?: PortalVoucher[];
 }
 
 export default function PortalShow({
     token,
-    empresa,
-    cliente,
-    pendienteCents,
-    vencidoCents = 0,
-    pagadoCents = 0,
-    deudas,
-    cuentasPago = [],
+    company,
+    client,
+    needsPasscodeSetup = false,
+    pendingCents,
+    overdueCents = 0,
+    paidCents = 0,
+    debts,
+    paymentAccounts = [],
     vouchers = [],
 }: PortalProps) {
     const { props } = usePage<SharedProps>();
-    const [filter, setFilter] = useState<'todas' | 'pendientes' | 'pagadas'>('todas');
+    const [filter, setFilter] = useState<'all' | 'pending' | 'paid'>('all');
     const [copiedId, setCopiedId] = useState<string | null>(null);
+    const [qrPreview, setQrPreview] = useState<PortalAccount | null>(null);
+    const [passcodeOpen, setPasscodeOpen] = useState<boolean>(needsPasscodeSetup);
+    const [showPasscode, setShowPasscode] = useState(false);
     const formSectionRef = useRef<HTMLDivElement | null>(null);
 
-    const openDeudas = useMemo(
+    const passcodeForm = useForm<{
+        passcode_type: 'pin' | 'password';
+        current_passcode: string;
+        passcode: string;
+        passcode_confirmation: string;
+    }>({
+        passcode_type: client.portal_passcode_type === 'password' ? 'password' : 'pin',
+        current_passcode: '',
+        passcode: '',
+        passcode_confirmation: '',
+    });
+
+    const handleSavePasscode = (event: FormEvent) => {
+        event.preventDefault();
+        passcodeForm.post(`/portal/${token}/passcode`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                passcodeForm.reset('current_passcode', 'passcode', 'passcode_confirmation');
+                setPasscodeOpen(false);
+            },
+        });
+    };
+
+    const openDebts = useMemo(
         () =>
-            deudas.filter(
+            debts.filter(
                 (d) =>
-                    d.estado === 'pendiente' ||
-                    d.estado === 'parcialmente_pagada' ||
-                    d.estado === 'en_verificacion'
+                    d.status === 'pending' ||
+                    d.status === 'partially_paid' ||
+                    d.status === 'under_review'
             ),
-        [deudas]
+        [debts]
     );
 
-    const filteredDeudas = useMemo(() => {
-        if (filter === 'pendientes') return openDeudas;
-        if (filter === 'pagadas') return deudas.filter((d) => d.estado === 'pagada');
-        return deudas;
-    }, [deudas, openDeudas, filter]);
+    const filteredDebts = useMemo(() => {
+        if (filter === 'pending') return openDebts;
+        if (filter === 'paid') return debts.filter((d) => d.status === 'paid');
+        return debts;
+    }, [debts, openDebts, filter]);
 
     const voucherForm = useForm<{
-        deuda_id: string;
-        canal: string;
-        numero_operacion: string;
-        monto_soles: string;
-        notas: string;
-        archivo: File | null;
+        debt_id: string;
+        channel: string;
+        operation_number: string;
+        amount_soles: string;
+        notes: string;
+        file: File | null;
     }>({
-        deuda_id: openDeudas[0]?.id ?? 'none',
-        canal: cuentasPago[0]?.proveedor ?? 'yape',
-        numero_operacion: '',
-        monto_soles: openDeudas[0]
-            ? ((openDeudas[0].saldo_pendiente_cents > 0 ? openDeudas[0].saldo_pendiente_cents : openDeudas[0].monto_cents) / 100).toFixed(2)
+        debt_id: openDebts[0]?.id ?? 'none',
+        channel: paymentAccounts[0]?.provider ?? 'yape',
+        operation_number: '',
+        amount_soles: openDebts[0]
+            ? ((openDebts[0].pending_balance_cents > 0 ? openDebts[0].pending_balance_cents : openDebts[0].amount_cents) / 100).toFixed(2)
             : '',
-        notas: '',
-        archivo: null,
+        notes: '',
+        file: null,
     });
 
     const validation = useClientValidation<typeof voucherForm.data>({
-        numero_operacion: [v.required('Ingresa el número o código de operación.'), v.minLength(4)],
-        monto_soles: [v.required('Ingresa el monto transferido.'), v.money()],
+        operation_number: [v.required('Ingresa el número o código de operación.'), v.minLength(4)],
+        amount_soles: [v.required('Ingresa el monto transferido.'), v.money()],
     });
 
-    const handleSelectDeudaToPay = (deuda: PortalDeuda) => {
-        const saldo = deuda.saldo_pendiente_cents > 0 ? deuda.saldo_pendiente_cents : deuda.monto_cents;
+    const handleSelectDebtToPay = (debt: PortalDebt) => {
+        const balance = debt.pending_balance_cents > 0 ? debt.pending_balance_cents : debt.amount_cents;
         voucherForm.setData({
             ...voucherForm.data,
-            deuda_id: deuda.id,
-            monto_soles: (saldo / 100).toFixed(2),
+            debt_id: debt.id,
+            amount_soles: (balance / 100).toFixed(2),
         });
-        validation.validateField('monto_soles', (saldo / 100).toFixed(2));
+        validation.validateField('amount_soles', (balance / 100).toFixed(2));
         formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
 
@@ -169,80 +219,117 @@ export default function PortalShow({
         if (!validation.validate(voucherForm.data)) return;
         voucherForm.transform((data) => ({
             ...data,
-            deuda_id: data.deuda_id === 'none' ? '' : data.deuda_id,
+            debt_id: data.debt_id === 'none' ? '' : data.debt_id,
         }));
         voucherForm.post(`/portal/${token}/voucher`, {
             forceFormData: true,
             preserveScroll: true,
             onSuccess: () => {
-                voucherForm.reset('numero_operacion', 'notas', 'archivo');
+                voucherForm.reset('operation_number', 'notes', 'file');
                 validation.clear();
             },
         });
     };
 
-    const vencidasCount = deudas.filter((d) => d.vencida).length;
-    const alDia = pendienteCents === 0;
+    const overdueCount = debts.filter((d) => d.is_overdue).length;
+    const isUpToDate = pendingCents === 0;
 
     return (
         <div className="min-h-screen bg-[#fafafa] text-zinc-900">
-            <Head title={`${empresa.nombre} · Portal de pagos`} />
+            <Head title={`${company.name} · Portal de pagos`} />
 
-            <header className="bg-[#09090b] text-white">
+            <header
+                className="text-white"
+                style={{ backgroundColor: company.portal_color || '#09090b' }}
+            >
                 <div className="w-full px-4 py-6 sm:px-6 lg:px-8">
-                    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/90 pb-5">
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
                         <div className="flex items-center gap-3">
-                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-zinc-950 shadow-sm">
-                                <Wallet className="h-5 w-5" />
-                            </div>
+                            {company.logo_url ? (
+                                <img
+                                    src={company.logo_url}
+                                    alt={company.name}
+                                    className="h-10 w-10 rounded-xl bg-white object-contain p-1 shadow-sm"
+                                />
+                            ) : (
+                                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-zinc-950 shadow-sm">
+                                    <Wallet className="h-5 w-5" />
+                                </div>
+                            )}
                             <div>
-                                <h1 className="text-base font-bold tracking-tight text-white">{empresa.nombre}</h1>
-                                <p className="text-xs text-zinc-400">
-                                    Portal de estado de cuenta{empresa.ruc ? ` · RUC ${empresa.ruc}` : ''}
+                                <h1 className="text-base font-bold tracking-tight text-white">{company.name}</h1>
+                                <p className="text-xs text-white/70">
+                                    Portal de estado de cuenta{company.tax_id ? ` · RUC ${company.tax_id}` : ''}
                                 </p>
                             </div>
                         </div>
 
-                        <div className="flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900/90 px-3 py-1.5 text-xs text-zinc-300">
-                            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                            <span>Enlace seguro de autogestión</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {company.support_whatsapp && (
+                                <a
+                                    href={`https://wa.me/51${company.support_whatsapp.replace(/\D/g, '')}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/20"
+                                >
+                                    <MessageCircle className="h-3.5 w-3.5 text-emerald-300" />
+                                    Soporte WhatsApp
+                                </a>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => setPasscodeOpen(true)}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/20 cursor-pointer"
+                            >
+                                <KeyRound className="h-3.5 w-3.5 text-amber-300" />
+                                {client.has_portal_passcode ? 'Cambiar clave' : 'Crear PIN o contraseña'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => router.post(`/portal/${token}/logout`)}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/25 px-3 py-1.5 text-xs font-medium text-white/85 transition-colors hover:bg-black/40 cursor-pointer"
+                            >
+                                <LogOut className="h-3.5 w-3.5" />
+                                Salir
+                            </button>
                         </div>
                     </div>
 
                     <div className="mt-6 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
                         <div className="space-y-2">
                             <div className="flex flex-wrap items-center gap-2">
-                                {alDia ? (
+                                {isUpToDate ? (
                                     <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30">
                                         <CheckCircle2 className="h-3.5 w-3.5" />
                                         Cuenta al día
                                     </span>
-                                ) : vencidasCount > 0 ? (
+                                ) : overdueCount > 0 ? (
                                     <span className="inline-flex items-center gap-1.5 rounded-full bg-red-500/15 px-2.5 py-0.5 text-xs font-medium text-red-300 ring-1 ring-red-500/30">
                                         <AlertTriangle className="h-3.5 w-3.5" />
-                                        {vencidasCount === 1 ? '1 cuota vencida' : `${vencidasCount} cuotas vencidas`}
+                                        {overdueCount === 1 ? '1 cuota vencida' : `${overdueCount} cuotas vencidas`}
                                     </span>
                                 ) : (
                                     <span className="inline-flex items-center gap-1.5 rounded-full bg-zinc-800 px-2.5 py-0.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-700">
                                         <Clock className="h-3.5 w-3.5" />
-                                        {openDeudas.length === 1 ? '1 cuota pendiente' : `${openDeudas.length} cuotas pendientes`}
+                                        {openDebts.length === 1 ? '1 cuota pendiente' : `${openDebts.length} cuotas pendientes`}
                                     </span>
                                 )}
-                                {cliente.documento && (
+                                {client.document_number && (
                                     <span className="text-xs text-zinc-400 tabular-nums">
-                                        DNI / RUC {cliente.documento}
+                                        DNI / RUC {client.document_number}
                                     </span>
                                 )}
                             </div>
                             <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                                Hola, {cliente.nombre_completo}
+                                Hola, {client.full_name}
                             </h2>
-                            <p className="max-w-xl text-sm text-zinc-400">
-                                Revisa tus cuotas, descarga tus recibos internos y reporta tus pagos por Yape, Plin o transferencia en segundos.
+                            <p className="max-w-xl text-sm text-white/75">
+                                {company.portal_message ||
+                                    'Revisa tus cuotas, descarga tus recibos internos y reporta tus pagos por Yape, Plin o transferencia en segundos.'}
                             </p>
                         </div>
 
-                        {pendienteCents > 0 && (
+                        {pendingCents > 0 && (
                             <Button
                                 type="button"
                                 size="sm"
@@ -261,11 +348,11 @@ export default function PortalShow({
                         <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4">
                             <p className="text-xs text-zinc-400">Saldo pendiente total</p>
                             <p className="mt-1.5 text-2xl font-bold tabular-nums text-white">
-                                {formatSoles(pendienteCents)}
+                                {formatSoles(pendingCents)}
                             </p>
                             <p className="mt-1 text-[11px] text-zinc-500">
-                                {vencidoCents > 0
-                                    ? `Incluye ${formatSoles(vencidoCents)} vencido`
+                                {overdueCents > 0
+                                    ? `Incluye ${formatSoles(overdueCents)} vencido`
                                     : 'Sin cargos vencidos'}
                             </p>
                         </div>
@@ -273,7 +360,7 @@ export default function PortalShow({
                         <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4">
                             <p className="text-xs text-zinc-400">Saldo a favor disponible</p>
                             <p className="mt-1.5 text-2xl font-bold tabular-nums text-emerald-400">
-                                {formatSoles(cliente.saldo_favor_cents)}
+                                {formatSoles(client.credit_balance_cents)}
                             </p>
                             <p className="mt-1 text-[11px] text-zinc-500">
                                 Se aplica automáticamente a futuras cuotas
@@ -283,10 +370,10 @@ export default function PortalShow({
                         <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4">
                             <p className="text-xs text-zinc-400">Total pagado histórico</p>
                             <p className="mt-1.5 text-2xl font-bold tabular-nums text-zinc-100">
-                                {formatSoles(pagadoCents)}
+                                {formatSoles(paidCents)}
                             </p>
                             <p className="mt-1 text-[11px] text-zinc-500">
-                                {deudas.filter((d) => d.estado === 'pagada').length} cuotas liquidadas
+                                {debts.filter((d) => d.status === 'paid').length} cuotas liquidadas
                             </p>
                         </div>
                     </div>
@@ -313,18 +400,18 @@ export default function PortalShow({
                                 </div>
                                 <div className="inline-flex items-center gap-0.5 rounded-lg border border-zinc-200 bg-zinc-100/80 p-0.5">
                                     {[
-                                        { value: 'todas', label: 'Todas', count: deudas.length },
-                                        { value: 'pendientes', label: 'Pendientes', count: openDeudas.length },
+                                        { value: 'all', label: 'Todas', count: debts.length },
+                                        { value: 'pending', label: 'Pendientes', count: openDebts.length },
                                         {
-                                            value: 'pagadas',
+                                            value: 'paid',
                                             label: 'Pagadas',
-                                            count: deudas.filter((d) => d.estado === 'pagada').length,
+                                            count: debts.filter((d) => d.status === 'paid').length,
                                         },
                                     ].map((opt) => (
                                         <button
                                             key={opt.value}
                                             type="button"
-                                            onClick={() => setFilter(opt.value as 'todas' | 'pendientes' | 'pagadas')}
+                                            onClick={() => setFilter(opt.value as 'all' | 'pending' | 'paid')}
                                             className={cn(
                                                 'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
                                                 filter === opt.value
@@ -358,7 +445,7 @@ export default function PortalShow({
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {filteredDeudas.length === 0 ? (
+                                    {filteredDebts.length === 0 ? (
                                         <TableRow className="hover:bg-transparent">
                                             <TableCell colSpan={6} className="py-12 text-center">
                                                 <div className="mx-auto flex max-w-xs flex-col items-center gap-1.5">
@@ -373,33 +460,33 @@ export default function PortalShow({
                                             </TableCell>
                                         </TableRow>
                                     ) : (
-                                        filteredDeudas.map((deuda, idx) => {
+                                        filteredDebts.map((debt, idx) => {
                                             const isOpen =
-                                                deuda.estado === 'pendiente' ||
-                                                deuda.estado === 'parcialmente_pagada' ||
-                                                deuda.estado === 'en_verificacion';
+                                                debt.status === 'pending' ||
+                                                debt.status === 'partially_paid' ||
+                                                debt.status === 'under_review';
                                             const pct = Math.min(
                                                 100,
-                                                Math.round((deuda.monto_pagado_cents / Math.max(1, deuda.monto_cents)) * 100)
+                                                Math.round((debt.paid_amount_cents / Math.max(1, debt.amount_cents)) * 100)
                                             );
 
                                             return (
-                                                <TableRow key={deuda.id}>
+                                                <TableRow key={debt.id}>
                                                     <TableCell className="text-xs tabular-nums text-zinc-400">
                                                         {idx + 1}
                                                     </TableCell>
                                                     <TableCell>
-                                                        <p className="font-semibold text-zinc-900">{deuda.concepto}</p>
+                                                        <p className="font-semibold text-zinc-900">{debt.concept}</p>
                                                         <div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-500 tabular-nums">
-                                                            <span>Total {formatSoles(deuda.monto_cents)}</span>
-                                                            {deuda.estado === 'parcialmente_pagada' && (
+                                                            <span>Total {formatSoles(debt.amount_cents)}</span>
+                                                            {debt.status === 'partially_paid' && (
                                                                 <>
                                                                     <span>·</span>
                                                                     <span className="text-zinc-700">Pagado {pct}%</span>
                                                                 </>
                                                             )}
                                                         </div>
-                                                        {deuda.estado === 'parcialmente_pagada' && (
+                                                        {debt.status === 'partially_paid' && (
                                                             <div className="mt-1.5 h-1 w-28 overflow-hidden rounded-full bg-zinc-100">
                                                                 <div
                                                                     className="h-full rounded-full bg-zinc-900"
@@ -411,28 +498,28 @@ export default function PortalShow({
                                                     <TableCell
                                                         className={cn(
                                                             'text-xs tabular-nums',
-                                                            deuda.vencida ? 'font-semibold text-red-600' : 'text-zinc-600'
+                                                            debt.is_overdue ? 'font-semibold text-red-600' : 'text-zinc-600'
                                                         )}
                                                     >
-                                                        {formatFechaCorta(deuda.vencimiento)}
+                                                        {formatFechaCorta(debt.due_date)}
                                                     </TableCell>
                                                     <TableCell>
                                                         <Badge
                                                             variant={
-                                                                deuda.estado === 'pagada'
+                                                                debt.status === 'paid'
                                                                     ? 'success'
-                                                                    : deuda.estado === 'parcialmente_pagada'
+                                                                    : debt.status === 'partially_paid'
                                                                       ? 'accent'
-                                                                      : deuda.vencida
+                                                                      : debt.is_overdue
                                                                         ? 'destructive'
                                                                         : 'default'
                                                             }
                                                         >
-                                                            {deuda.estado === 'pagada'
+                                                            {debt.status === 'paid'
                                                                 ? 'Pagada'
-                                                                : deuda.estado === 'parcialmente_pagada'
+                                                                : debt.status === 'partially_paid'
                                                                   ? 'Parcial'
-                                                                  : deuda.vencida
+                                                                  : debt.is_overdue
                                                                     ? 'Vencida'
                                                                     : 'Pendiente'}
                                                         </Badge>
@@ -440,9 +527,9 @@ export default function PortalShow({
                                                     <TableCell className="text-right font-bold tabular-nums text-zinc-900">
                                                         {formatSoles(
                                                             isOpen
-                                                                ? deuda.saldo_pendiente_cents > 0
-                                                                    ? deuda.saldo_pendiente_cents
-                                                                    : deuda.monto_cents
+                                                                ? debt.pending_balance_cents > 0
+                                                                    ? debt.pending_balance_cents
+                                                                    : debt.amount_cents
                                                                 : 0
                                                         )}
                                                     </TableCell>
@@ -453,16 +540,16 @@ export default function PortalShow({
                                                                     type="button"
                                                                     size="sm"
                                                                     variant="accent"
-                                                                    onClick={() => handleSelectDeudaToPay(deuda)}
+                                                                    onClick={() => handleSelectDebtToPay(debt)}
                                                                 >
                                                                     Pagar
                                                                     <ArrowUpRight className="h-3.5 w-3.5" />
                                                                 </Button>
                                                             )}
-                                                            {deuda.monto_pagado_cents > 0 && (
+                                                            {debt.paid_amount_cents > 0 && (
                                                                 <Button asChild size="sm" variant="outline">
                                                                     <a
-                                                                        href={`/portal/${token}/recibo/${deuda.id}`}
+                                                                        href={`/portal/${token}/receipt/${debt.id}`}
                                                                         target="_blank"
                                                                         rel="noreferrer"
                                                                     >
@@ -501,36 +588,36 @@ export default function PortalShow({
                                             <div className="space-y-0.5">
                                                 <div className="flex items-center gap-2">
                                                     <span className="font-semibold text-zinc-900">
-                                                        {item.deuda_concepto}
+                                                        {item.debt_concept}
                                                     </span>
                                                     <Badge variant="outline">
-                                                        {formatProveedorLabel(item.canal)}
+                                                        {formatProveedorLabel(item.channel)}
                                                     </Badge>
                                                 </div>
                                                 <p className="text-zinc-500 tabular-nums">
-                                                    {item.numero_operacion ? `Op. ${item.numero_operacion}` : 'Sin operación'}
+                                                    {item.operation_number ? `Op. ${item.operation_number}` : 'Sin operación'}
                                                     {item.created_at ? ` · ${item.created_at}` : ''}
                                                 </p>
-                                                {item.motivo_rechazo && (
-                                                    <p className="text-red-600">Observación: {item.motivo_rechazo}</p>
+                                                {item.rejection_reason && (
+                                                    <p className="text-red-600">Observación: {item.rejection_reason}</p>
                                                 )}
                                             </div>
                                             <div className="flex items-center gap-3">
                                                 <span className="font-bold tabular-nums text-zinc-900">
-                                                    {formatSoles(item.monto_cents)}
+                                                    {formatSoles(item.amount_cents)}
                                                 </span>
                                                 <Badge
                                                     variant={
-                                                        item.estado === 'aprobado'
+                                                        item.status === 'approved'
                                                             ? 'success'
-                                                            : item.estado === 'rechazado'
+                                                            : item.status === 'rejected'
                                                               ? 'destructive'
                                                               : 'warning'
                                                     }
                                                 >
-                                                    {item.estado === 'aprobado'
+                                                    {item.status === 'approved'
                                                         ? 'Aprobado'
-                                                        : item.estado === 'rechazado'
+                                                        : item.status === 'rejected'
                                                           ? 'Rechazado'
                                                           : 'En verificación'}
                                                 </Badge>
@@ -543,7 +630,7 @@ export default function PortalShow({
                     </div>
 
                     <div className="space-y-6 lg:col-span-4 lg:sticky lg:top-6">
-                        {cuentasPago.length > 0 && (
+                        {paymentAccounts.length > 0 && (
                             <Card className="rounded-2xl border-zinc-200 bg-white shadow-xs">
                                 <CardHeader className="pb-3">
                                     <CardTitle className="flex items-center gap-2 text-sm font-semibold text-zinc-950">
@@ -555,43 +642,57 @@ export default function PortalShow({
                                     </CardDescription>
                                 </CardHeader>
                                 <CardContent className="space-y-2.5">
-                                    {cuentasPago.map((cuenta) => (
+                                    {paymentAccounts.map((account) => (
                                         <div
-                                            key={cuenta.id}
+                                            key={account.id}
                                             className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2.5"
                                         >
                                             <div className="min-w-0">
                                                 <div className="flex items-center gap-1.5">
                                                     <Badge variant="outline">
-                                                        {formatProveedorLabel(cuenta.proveedor)}
+                                                        {formatProveedorLabel(account.provider)}
                                                     </Badge>
                                                     <span className="truncate text-xs font-semibold text-zinc-900">
-                                                        {cuenta.nombre}
+                                                        {account.name}
                                                     </span>
                                                 </div>
                                                 <p className="mt-1 font-mono text-xs font-semibold text-zinc-800 tabular-nums">
-                                                    {cuenta.identificador}
+                                                    {account.identifier}
                                                 </p>
                                             </div>
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant="outline"
-                                                className="h-8 shrink-0 px-2.5 text-xs"
-                                                onClick={() => handleCopy(cuenta.id, cuenta.identificador)}
-                                            >
-                                                {copiedId === cuenta.id ? (
-                                                    <>
-                                                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                                                        Copiado
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <Copy className="h-3.5 w-3.5" />
-                                                        Copiar
-                                                    </>
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                {account.qr_url && (
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="accent"
+                                                        className="h-8 px-2.5 text-xs"
+                                                        onClick={() => setQrPreview(account)}
+                                                    >
+                                                        <QrCode className="h-3.5 w-3.5" />
+                                                        Ver QR
+                                                    </Button>
                                                 )}
-                                            </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="h-8 px-2.5 text-xs"
+                                                    onClick={() => handleCopy(account.id, account.identifier)}
+                                                >
+                                                    {copiedId === account.id ? (
+                                                        <>
+                                                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                                            Copiado
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <Copy className="h-3.5 w-3.5" />
+                                                            Copiar
+                                                        </>
+                                                    )}
+                                                </Button>
+                                            </div>
                                         </div>
                                     ))}
                                 </CardContent>
@@ -611,21 +712,21 @@ export default function PortalShow({
                                 </CardHeader>
                                 <CardContent className="pt-4">
                                     <form onSubmit={handleSendVoucher} noValidate className="space-y-3.5">
-                                        {openDeudas.length > 0 && (
+                                        {openDebts.length > 0 && (
                                             <FormField label="Cuota a pagar">
                                                 <Select
-                                                    value={voucherForm.data.deuda_id}
+                                                    value={voucherForm.data.debt_id}
                                                     onValueChange={(val) => {
-                                                        const found = openDeudas.find((d) => d.id === val);
-                                                        const saldo = found
-                                                            ? found.saldo_pendiente_cents > 0
-                                                                ? found.saldo_pendiente_cents
-                                                                : found.monto_cents
+                                                        const found = openDebts.find((d) => d.id === val);
+                                                        const balance = found
+                                                            ? found.pending_balance_cents > 0
+                                                                ? found.pending_balance_cents
+                                                                : found.amount_cents
                                                             : null;
                                                         voucherForm.setData({
                                                             ...voucherForm.data,
-                                                            deuda_id: val,
-                                                            monto_soles: saldo ? (saldo / 100).toFixed(2) : voucherForm.data.monto_soles,
+                                                            debt_id: val,
+                                                            amount_soles: balance ? (balance / 100).toFixed(2) : voucherForm.data.amount_soles,
                                                         });
                                                     }}
                                                 >
@@ -634,13 +735,13 @@ export default function PortalShow({
                                                     </SelectTrigger>
                                                     <SelectContent>
                                                         <SelectItem value="none">Abono general</SelectItem>
-                                                        {openDeudas.map((d) => (
+                                                        {openDebts.map((d) => (
                                                             <SelectItem key={d.id} value={d.id}>
-                                                                {d.concepto} (
+                                                                {d.concept} (
                                                                 {formatSoles(
-                                                                    d.saldo_pendiente_cents > 0
-                                                                        ? d.saldo_pendiente_cents
-                                                                        : d.monto_cents
+                                                                    d.pending_balance_cents > 0
+                                                                        ? d.pending_balance_cents
+                                                                        : d.amount_cents
                                                                 )}
                                                                 )
                                                             </SelectItem>
@@ -653,8 +754,8 @@ export default function PortalShow({
                                         <div className="grid gap-3 sm:grid-cols-2">
                                             <FormField label="Canal" required>
                                                 <Select
-                                                    value={voucherForm.data.canal}
-                                                    onValueChange={(v) => voucherForm.setData('canal', v)}
+                                                    value={voucherForm.data.channel}
+                                                    onValueChange={(v) => voucherForm.setData('channel', v)}
                                                 >
                                                     <SelectTrigger>
                                                         <SelectValue />
@@ -672,19 +773,19 @@ export default function PortalShow({
 
                                             <FormField
                                                 label="Monto (S/)"
-                                                htmlFor="portal-monto"
+                                                htmlFor="portal-amount"
                                                 required
-                                                error={validation.getError('monto_soles', voucherForm.errors)}
+                                                error={validation.getError('amount_soles', voucherForm.errors)}
                                             >
                                                 <Input
-                                                    id="portal-monto"
+                                                    id="portal-amount"
                                                     placeholder="70.00"
                                                     inputMode="decimal"
-                                                    className={errorRing(validation.getError('monto_soles', voucherForm.errors))}
-                                                    value={voucherForm.data.monto_soles}
+                                                    className={errorRing(validation.getError('amount_soles', voucherForm.errors))}
+                                                    value={voucherForm.data.amount_soles}
                                                     onChange={(e) => {
-                                                        voucherForm.setData('monto_soles', e.target.value);
-                                                        validation.validateField('monto_soles', e.target.value);
+                                                        voucherForm.setData('amount_soles', e.target.value);
+                                                        validation.validateField('amount_soles', e.target.value);
                                                     }}
                                                 />
                                             </FormField>
@@ -694,29 +795,29 @@ export default function PortalShow({
                                             label="N° de operación"
                                             htmlFor="portal-op"
                                             required
-                                            error={validation.getError('numero_operacion', voucherForm.errors)}
+                                            error={validation.getError('operation_number', voucherForm.errors)}
                                         >
                                             <Input
                                                 id="portal-op"
                                                 placeholder="Ej. 00459182"
-                                                className={errorRing(validation.getError('numero_operacion', voucherForm.errors))}
-                                                value={voucherForm.data.numero_operacion}
+                                                className={errorRing(validation.getError('operation_number', voucherForm.errors))}
+                                                value={voucherForm.data.operation_number}
                                                 onChange={(e) => {
-                                                    voucherForm.setData('numero_operacion', e.target.value);
-                                                    validation.validateField('numero_operacion', e.target.value);
+                                                    voucherForm.setData('operation_number', e.target.value);
+                                                    validation.validateField('operation_number', e.target.value);
                                                 }}
                                             />
                                         </FormField>
 
                                         <FormField
                                             label="Captura o comprobante (opcional)"
-                                            htmlFor="portal-archivo"
-                                            error={voucherForm.errors.archivo}
+                                            htmlFor="portal-file"
+                                            error={voucherForm.errors.file}
                                         >
                                             <FileDropzone
-                                                id="portal-archivo"
-                                                file={voucherForm.data.archivo}
-                                                onChange={(file) => voucherForm.setData('archivo', file)}
+                                                id="portal-file"
+                                                file={voucherForm.data.file}
+                                                onChange={(file) => voucherForm.setData('file', file)}
                                                 accept=".jpg,.jpeg,.png,.webp,.pdf"
                                                 helperText="Imagen JPG, PNG o PDF (máx. 4 MB)"
                                             />
@@ -741,13 +842,225 @@ export default function PortalShow({
 
             <footer className="border-t border-zinc-200 bg-white py-5 text-center text-xs text-zinc-500">
                 <div className="flex w-full flex-wrap items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
-                    <span>{empresa.nombre} · Portal de pagos impulsado por Kobra</span>
+                    <span>{company.name} · Portal de pagos impulsado por Kobra</span>
                     <span className="inline-flex items-center gap-1.5 text-zinc-400">
                         <Lock className="h-3.5 w-3.5" />
                         Conexión cifrada · Horario America/Lima
                     </span>
                 </div>
             </footer>
+
+            <Dialog open={passcodeOpen} onOpenChange={setPasscodeOpen}>
+                <DialogContent>
+                    <DialogHeader
+                        icon={<KeyRound className="h-4 w-4" />}
+                        badge={client.has_portal_passcode ? 'Seguridad' : 'Primer ingreso'}
+                    >
+                        <DialogTitle>
+                            {client.has_portal_passcode
+                                ? 'Cambiar clave de acceso'
+                                : 'Protege tu portal con un PIN o contraseña'}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {client.has_portal_passcode
+                                ? 'Puedes mantener tu tipo de clave o cambiar entre PIN numérico y contraseña.'
+                                : 'En tus próximos ingresos usarás esta clave en lugar de tu DNI para mayor privacidad.'}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={handleSavePasscode}>
+                        <DialogBody className="space-y-4">
+                            <div className="grid grid-cols-2 gap-2 rounded-xl border border-zinc-200 bg-zinc-50 p-1">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        passcodeForm.setData({
+                                            ...passcodeForm.data,
+                                            passcode_type: 'pin',
+                                            passcode: '',
+                                            passcode_confirmation: '',
+                                        });
+                                        passcodeForm.clearErrors();
+                                    }}
+                                    className={cn(
+                                        'flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors cursor-pointer',
+                                        passcodeForm.data.passcode_type === 'pin'
+                                            ? 'bg-zinc-900 text-white shadow-xs'
+                                            : 'text-zinc-600 hover:text-zinc-900'
+                                    )}
+                                >
+                                    <KeyRound className="h-3.5 w-3.5" />
+                                    PIN (4 a 6 dígitos)
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        passcodeForm.setData({
+                                            ...passcodeForm.data,
+                                            passcode_type: 'password',
+                                            passcode: '',
+                                            passcode_confirmation: '',
+                                        });
+                                        passcodeForm.clearErrors();
+                                    }}
+                                    className={cn(
+                                        'flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors cursor-pointer',
+                                        passcodeForm.data.passcode_type === 'password'
+                                            ? 'bg-zinc-900 text-white shadow-xs'
+                                            : 'text-zinc-600 hover:text-zinc-900'
+                                    )}
+                                >
+                                    <Lock className="h-3.5 w-3.5" />
+                                    Contraseña
+                                </button>
+                            </div>
+
+                            {client.has_portal_passcode && (
+                                <FormField
+                                    label="Clave actual"
+                                    htmlFor="portal-current-passcode"
+                                    required
+                                    error={passcodeForm.errors.current_passcode}
+                                >
+                                    <Input
+                                        id="portal-current-passcode"
+                                        type={showPasscode ? 'text' : 'password'}
+                                        value={passcodeForm.data.current_passcode}
+                                        onChange={(e) => passcodeForm.setData('current_passcode', e.target.value)}
+                                        placeholder="Ingresa tu clave actual"
+                                        className={errorRing(passcodeForm.errors.current_passcode)}
+                                    />
+                                </FormField>
+                            )}
+
+                            <FormField
+                                label={
+                                    passcodeForm.data.passcode_type === 'pin'
+                                        ? 'Nuevo PIN numérico'
+                                        : 'Nueva contraseña'
+                                }
+                                htmlFor="portal-new-passcode"
+                                required
+                                error={passcodeForm.errors.passcode}
+                                hint={
+                                    passcodeForm.data.passcode_type === 'pin'
+                                        ? 'Solo números, entre 4 y 6 dígitos.'
+                                        : 'Mínimo 6 caracteres.'
+                                }
+                            >
+                                <div className="relative">
+                                    <Input
+                                        id="portal-new-passcode"
+                                        type={showPasscode ? 'text' : 'password'}
+                                        inputMode={passcodeForm.data.passcode_type === 'pin' ? 'numeric' : 'text'}
+                                        maxLength={passcodeForm.data.passcode_type === 'pin' ? 6 : 64}
+                                        placeholder={
+                                            passcodeForm.data.passcode_type === 'pin'
+                                                ? 'Ej. 4829'
+                                                : 'Mínimo 6 caracteres'
+                                        }
+                                        value={passcodeForm.data.passcode}
+                                        onChange={(e) => {
+                                            const next =
+                                                passcodeForm.data.passcode_type === 'pin'
+                                                    ? e.target.value.replace(/\D/g, '').slice(0, 6)
+                                                    : e.target.value;
+                                            passcodeForm.setData('passcode', next);
+                                        }}
+                                        className={cn('pr-10', errorRing(passcodeForm.errors.passcode))}
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPasscode((prev) => !prev)}
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                                        aria-label={showPasscode ? 'Ocultar clave' : 'Mostrar clave'}
+                                    >
+                                        {showPasscode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                    </button>
+                                </div>
+                            </FormField>
+
+                            <FormField
+                                label={
+                                    passcodeForm.data.passcode_type === 'pin'
+                                        ? 'Confirmar PIN'
+                                        : 'Confirmar contraseña'
+                                }
+                                htmlFor="portal-confirm-passcode"
+                                required
+                                error={passcodeForm.errors.passcode_confirmation}
+                            >
+                                <Input
+                                    id="portal-confirm-passcode"
+                                    type={showPasscode ? 'text' : 'password'}
+                                    inputMode={passcodeForm.data.passcode_type === 'pin' ? 'numeric' : 'text'}
+                                    maxLength={passcodeForm.data.passcode_type === 'pin' ? 6 : 64}
+                                    placeholder={
+                                        passcodeForm.data.passcode_type === 'pin'
+                                            ? 'Repite tu PIN'
+                                            : 'Repite tu contraseña'
+                                    }
+                                    value={passcodeForm.data.passcode_confirmation}
+                                    onChange={(e) => {
+                                        const next =
+                                            passcodeForm.data.passcode_type === 'pin'
+                                                ? e.target.value.replace(/\D/g, '').slice(0, 6)
+                                                : e.target.value;
+                                        passcodeForm.setData('passcode_confirmation', next);
+                                    }}
+                                    className={errorRing(passcodeForm.errors.passcode_confirmation)}
+                                />
+                            </FormField>
+                        </DialogBody>
+                        <DialogFooter>
+                            <Button type="button" variant="outline" onClick={() => setPasscodeOpen(false)}>
+                                {client.has_portal_passcode ? 'Cancelar' : 'Ahora no'}
+                            </Button>
+                            <Button
+                                type="submit"
+                                className="text-white"
+                                style={{ backgroundColor: company.portal_color || '#09090b' }}
+                                disabled={passcodeForm.processing}
+                            >
+                                {passcodeForm.data.passcode_type === 'pin' ? 'Guardar PIN' : 'Guardar contraseña'}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={Boolean(qrPreview)} onOpenChange={(open) => !open && setQrPreview(null)}>
+                <DialogContent>
+                    <DialogHeader icon={<QrCode className="h-4 w-4" />} badge="Pago rápido">
+                        <DialogTitle>
+                            {qrPreview ? `${formatProveedorLabel(qrPreview.provider)} · ${qrPreview.name}` : 'Código QR'}
+                        </DialogTitle>
+                        <DialogDescription>
+                            Escanea este código desde tu billetera digital y luego reporta tu número de operación.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogBody>
+                        {qrPreview?.qr_url && (
+                            <div className="flex flex-col items-center gap-3 py-2">
+                                <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs">
+                                    <img
+                                        src={qrPreview.qr_url}
+                                        alt={`QR ${qrPreview.name}`}
+                                        className="h-64 w-64 object-contain"
+                                    />
+                                </div>
+                                <div className="text-center">
+                                    <p className="font-mono text-sm font-bold text-zinc-900 tabular-nums">
+                                        {qrPreview.identifier}
+                                    </p>
+                                    {qrPreview.owner && (
+                                        <p className="text-xs text-zinc-500">Titular: {qrPreview.owner}</p>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </DialogBody>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

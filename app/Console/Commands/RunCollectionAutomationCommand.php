@@ -2,72 +2,72 @@
 
 namespace App\Console\Commands;
 
-use App\Enums\DeudaEstado;
-use App\Models\Deuda;
-use App\Models\Empresa;
-use App\Models\PromesaPago;
-use App\Models\ReglaCobranza;
+use App\Enums\DebtStatus;
+use App\Models\CollectionRule;
+use App\Models\Company;
+use App\Models\Debt;
+use App\Models\PaymentPromise;
 use App\Services\Collections\CollectionNotificationService;
-use App\Support\EmpresaContext;
+use App\Support\CompanyContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 
 class RunCollectionAutomationCommand extends Command
 {
-    protected $signature = 'crm:procesar-cobranza';
+    protected $signature = 'kobra:process-collections';
 
     protected $description = 'Ejecuta las reglas automáticas de cobranza según días relativos al vencimiento';
 
     public function handle(CollectionNotificationService $notificationService): int
     {
         $today = CarbonImmutable::now('America/Lima')->startOfDay();
-        $totalAcciones = 0;
+        $totalActions = 0;
 
-        Empresa::query()
-            ->where('activo', true)
+        Company::query()
+            ->where('is_active', true)
             ->cursor()
-            ->each(function (Empresa $empresa) use ($today, $notificationService, &$totalAcciones): void {
-                EmpresaContext::runWith($empresa->id, function () use ($today, $notificationService, &$totalAcciones): void {
-                    $reglas = ReglaCobranza::query()->where('activo', true)->get();
+            ->each(function (Company $company) use ($today, $notificationService, &$totalActions): void {
+                CompanyContext::runWith($company->id, function () use ($today, $notificationService, &$totalActions): void {
+                    $rules = CollectionRule::query()->where('is_active', true)->get();
 
-                    foreach ($reglas as $regla) {
-                        $targetDate = $today->subDays($regla->dias_relativos)->format('Y-m-d');
+                    foreach ($rules as $rule) {
+                        $targetDate = $today->subDays($rule->relative_days)->format('Y-m-d');
 
-                        $deudas = Deuda::query()
-                            ->with(['cliente', 'suscripcion'])
-                            ->whereIn('estado', [DeudaEstado::Pendiente, DeudaEstado::ParcialmentePagada])
-                            ->whereDate('vencimiento', $targetDate)
+                        $debts = Debt::query()
+                            ->with(['client', 'subscription'])
+                            ->whereIn('status', [DebtStatus::Pending, DebtStatus::PartiallyPaid])
+                            ->whereDate('due_date', $targetDate)
                             ->get();
 
-                        foreach ($deudas as $deuda) {
-                            $tienePromesaVigente = PromesaPago::query()
-                                ->where('deuda_id', $deuda->id)
-                                ->where('estado', 'vigente')
-                                ->whereDate('fecha_limite', '>=', $today->format('Y-m-d'))
+                        foreach ($debts as $debt) {
+                            $hasActivePromise = PaymentPromise::query()
+                                ->where('debt_id', $debt->id)
+                                ->where('status', 'active')
+                                ->whereDate('due_date', '>=', $today->format('Y-m-d'))
                                 ->exists();
 
-                            if ($tienePromesaVigente) {
+                            if ($hasActivePromise) {
                                 continue;
                             }
 
-                            if ($regla->accion === 'suspender_suscripcion' && $deuda->suscripcion !== null) {
-                                $deuda->suscripcion->update(['estado' => 'suspendida']);
-                                $totalAcciones++;
+                            if ($rule->action === 'suspend_subscription' && $debt->subscription !== null) {
+                                $debt->subscription->update(['status' => 'suspended']);
+                                $totalActions++;
                                 continue;
                             }
 
-                            if ($deuda->cliente !== null) {
-                                $template = $regla->mensaje_plantilla ?: 'Hola {cliente}, te recordamos tu cuota "{concepto}" por {monto} (vencimiento {vencimiento}).';
-                                $mensaje = $notificationService->renderTemplate($template, $deuda->cliente, $deuda, config('app.url'));
-                                $notificationService->dispatch($deuda->cliente, $deuda, $regla->canal, $mensaje, null);
-                                $totalAcciones++;
+                            if ($debt->client !== null) {
+                                $template = $rule->message_template ?: 'Hola {cliente}, te recordamos tu cuota "{concepto}" por {monto} (vencimiento {vencimiento}).';
+                                $message = $notificationService->renderTemplate($template, $debt->client, $debt, config('app.url'));
+                                $notificationService->dispatch($debt->client, $debt, $rule->channel, $message, null);
+                                $totalActions++;
                             }
                         }
                     }
                 });
             });
 
-        $this->info("Automatización ejecutada. Acciones aplicadas: {$totalAcciones}.");
+        $this->info("Automatización ejecutada. Acciones aplicadas: {$totalActions}.");
 
         return self::SUCCESS;
     }

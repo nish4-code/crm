@@ -2,9 +2,9 @@
 
 namespace App\Services\Reconciliation;
 
-use App\Enums\DeudaEstado;
-use App\Models\Deuda;
-use App\Models\PagoRecibido;
+use App\Enums\DebtStatus;
+use App\Models\Debt;
+use App\Models\ReceivedPayment;
 use Illuminate\Support\Collection;
 
 final class CandidateScoringService
@@ -13,65 +13,65 @@ final class CandidateScoringService
         private readonly AliasNormalizer $normalizer,
     ) {}
 
-    public function suggestForPayment(PagoRecibido $pago, Collection $openDeudas): array
+    public function suggestForPayment(ReceivedPayment $payment, Collection $openDebts): array
     {
-        if ($openDeudas->isEmpty()) {
+        if ($openDebts->isEmpty()) {
             return [];
         }
 
-        $pagador = $pago->pagador_normalizado ?? '';
-        $monto = (int) ($pago->monto_cents ?? 0);
+        $payer = $payment->payer_normalized ?? '';
+        $amount = (int) ($payment->amount_cents ?? 0);
 
         $scored = [];
 
-        foreach ($openDeudas as $deuda) {
+        foreach ($openDebts as $debt) {
             $score = 0;
-            $razones = [];
+            $reasons = [];
 
-            $saldo = $deuda->saldo_pendiente_cents > 0 ? $deuda->saldo_pendiente_cents : $deuda->monto_cents;
+            $balance = $debt->pending_balance_cents > 0 ? $debt->pending_balance_cents : $debt->amount_cents;
 
-            if ($monto > 0 && $saldo === $monto) {
+            if ($amount > 0 && $balance === $amount) {
                 $score += 50;
-                $razones[] = 'Monto exacto';
-            } elseif ($monto > 0 && $monto < $saldo) {
+                $reasons[] = 'Monto exacto';
+            } elseif ($amount > 0 && $amount < $balance) {
                 $score += 20;
-                $razones[] = 'Abono parcial posible';
-            } elseif ($monto > 0 && abs($saldo - $monto) <= 500) {
+                $reasons[] = 'Abono parcial posible';
+            } elseif ($amount > 0 && abs($balance - $amount) <= 500) {
                 $score += 15;
-                $razones[] = 'Monto cercano';
+                $reasons[] = 'Monto cercano';
             }
 
-            if ($pagador !== '') {
-                $clienteNombre = $this->normalizer->normalize($deuda->cliente?->nombre_completo ?? '') ?? '';
-                if ($clienteNombre !== '') {
+            if ($payer !== '') {
+                $clientName = $this->normalizer->normalize($debt->client?->full_name ?? '') ?? '';
+                if ($clientName !== '') {
                     $percent = 0.0;
-                    similar_text($pagador, $clienteNombre, $percent);
+                    similar_text($payer, $clientName, $percent);
 
                     if ($percent >= 70) {
                         $score += 45;
-                        $razones[] = 'Nombre muy similar';
+                        $reasons[] = 'Nombre muy similar';
                     } elseif ($percent >= 45) {
                         $score += 25;
-                        $razones[] = 'Nombre similar';
-                    } elseif ($this->sharesFirstToken($pagador, $clienteNombre)) {
+                        $reasons[] = 'Nombre similar';
+                    } elseif ($this->sharesFirstToken($payer, $clientName)) {
                         $score += 20;
-                        $razones[] = 'Coincide primer nombre';
+                        $reasons[] = 'Coincide primer nombre';
                     }
                 }
             }
 
             if ($score >= 25) {
                 $scored[] = [
-                    'id' => $deuda->id,
-                    'concepto' => $deuda->concepto,
-                    'monto_cents' => $deuda->monto_cents,
-                    'saldo_pendiente_cents' => $saldo,
-                    'vencimiento' => $deuda->vencimiento->format('Y-m-d'),
-                    'cliente_id' => $deuda->cliente_id,
-                    'cliente_nombre' => $deuda->cliente?->nombre_completo ?? 'Sin cliente',
-                    'cliente_documento' => $deuda->cliente?->documento,
+                    'id' => $debt->id,
+                    'concept' => $debt->concept,
+                    'amount_cents' => $debt->amount_cents,
+                    'pending_balance_cents' => $balance,
+                    'due_date' => $debt->due_date->format('Y-m-d'),
+                    'client_id' => $debt->client_id,
+                    'client_name' => $debt->client?->full_name ?? 'Sin cliente',
+                    'client_document' => $debt->client?->document_number,
                     'score' => min(99, $score),
-                    'razon' => implode(' · ', $razones),
+                    'reason' => implode(' · ', $reasons),
                 ];
             }
         }
@@ -81,16 +81,16 @@ final class CandidateScoringService
         return array_slice($scored, 0, 3);
     }
 
-    public function loadOpenDeudasForScoring(): Collection
+    public function loadOpenDebtsForScoring(): Collection
     {
-        return Deuda::query()
-            ->with('cliente:id,nombre_completo,documento')
-            ->whereIn('estado', [
-                DeudaEstado::Pendiente,
-                DeudaEstado::ParcialmentePagada,
-                DeudaEstado::EnVerificacion,
+        return Debt::query()
+            ->with('client:id,full_name,document_number')
+            ->whereIn('status', [
+                DebtStatus::Pending,
+                DebtStatus::PartiallyPaid,
+                DebtStatus::UnderReview,
             ])
-            ->orderBy('vencimiento')
+            ->orderBy('due_date')
             ->limit(250)
             ->get();
     }

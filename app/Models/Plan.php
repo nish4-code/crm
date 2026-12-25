@@ -2,39 +2,39 @@
 
 namespace App\Models;
 
-use App\Models\Concerns\BelongsToEmpresa;
+use App\Models\Concerns\BelongsToCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Plan extends Model
 {
-    use BelongsToEmpresa;
+    use BelongsToCompany;
 
-    protected $table = 'planes';
+    protected $table = 'plans';
 
     protected $fillable = [
-        'empresa_id',
-        'nombre',
-        'descripcion',
-        'monto_cents',
-        'periodicidad',
-        'dia_vencimiento_default',
-        'mora_diaria_cents',
-        'activo',
+        'company_id',
+        'name',
+        'description',
+        'amount_cents',
+        'billing_cycle',
+        'default_due_day',
+        'daily_late_fee_cents',
+        'is_active',
     ];
 
     protected function casts(): array
     {
         return [
-            'monto_cents' => 'integer',
-            'dia_vencimiento_default' => 'integer',
-            'mora_diaria_cents' => 'integer',
-            'activo' => 'boolean',
+            'amount_cents' => 'integer',
+            'default_due_day' => 'integer',
+            'daily_late_fee_cents' => 'integer',
+            'is_active' => 'boolean',
         ];
     }
 
-    public function suscripciones(): HasMany
+    public function subscriptions(): HasMany
     {
-        return $this->hasMany(Suscripcion::class, 'plan_id');
+        return $this->hasMany(Subscription::class, 'plan_id');
     }
 }

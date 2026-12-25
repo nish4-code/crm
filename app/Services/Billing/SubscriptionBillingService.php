@@ -2,93 +2,93 @@
 
 namespace App\Services\Billing;
 
-use App\Enums\DeudaEstado;
-use App\Models\Cliente;
-use App\Models\Deuda;
-use App\Models\Suscripcion;
+use App\Enums\DebtStatus;
+use App\Models\Client;
+use App\Models\Debt;
+use App\Models\Subscription;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 final class SubscriptionBillingService
 {
-    public function generarCuotasPendientes(?CarbonImmutable $fechaCorte = null): array
+    public function generatePendingInstallments(?CarbonImmutable $cutoffDate = null): array
     {
-        $corte = ($fechaCorte ?? CarbonImmutable::now('America/Lima'))->addDays(7)->endOfDay();
+        $cutoff = ($cutoffDate ?? CarbonImmutable::now('America/Lima'))->addDays(7)->endOfDay();
 
-        $suscripciones = Suscripcion::query()
-            ->with(['plan', 'cliente'])
-            ->where('estado', 'activa')
-            ->whereDate('proximo_vencimiento', '<=', $corte->format('Y-m-d'))
+        $subscriptions = Subscription::query()
+            ->with(['plan', 'client'])
+            ->where('status', 'active')
+            ->whereDate('next_due_date', '<=', $cutoff->format('Y-m-d'))
             ->get();
 
-        $generadas = 0;
-        $montoTotalCents = 0;
+        $generated = 0;
+        $totalAmountCents = 0;
 
-        foreach ($suscripciones as $suscripcion) {
-            if (! $suscripcion->plan || ! $suscripcion->cliente?->activo) {
+        foreach ($subscriptions as $subscription) {
+            if (! $subscription->plan || ! $subscription->client?->is_active) {
                 continue;
             }
 
-            $vencimiento = CarbonImmutable::parse($suscripcion->proximo_vencimiento);
-            $periodo = $vencimiento->format('Y-m');
+            $dueDate = CarbonImmutable::parse($subscription->next_due_date);
+            $period = $dueDate->format('Y-m');
 
-            if ($suscripcion->ultimo_periodo_generado === $periodo) {
+            if ($subscription->last_generated_period === $period) {
                 continue;
             }
 
-            $montoCents = (int) ($suscripcion->monto_personalizado_cents ?? $suscripcion->plan->monto_cents);
+            $amountCents = (int) ($subscription->custom_amount_cents ?? $subscription->plan->amount_cents);
 
-            DB::transaction(function () use ($suscripcion, $vencimiento, $periodo, $montoCents, &$generadas, &$montoTotalCents): void {
-                $cliente = Cliente::query()->lockForUpdate()->findOrFail($suscripcion->cliente_id);
-                $creditoAplicado = min((int) $cliente->saldo_favor_cents, $montoCents);
-                $saldoPendiente = max(0, $montoCents - $creditoAplicado);
+            DB::transaction(function () use ($subscription, $dueDate, $period, $amountCents, &$generated, &$totalAmountCents): void {
+                $client = Client::query()->lockForUpdate()->findOrFail($subscription->client_id);
+                $creditApplied = min((int) $client->credit_balance_cents, $amountCents);
+                $pendingBalance = max(0, $amountCents - $creditApplied);
 
-                if ($creditoAplicado > 0) {
-                    $cliente->decrement('saldo_favor_cents', $creditoAplicado);
+                if ($creditApplied > 0) {
+                    $client->decrement('credit_balance_cents', $creditApplied);
                 }
 
-                $estado = $saldoPendiente === 0
-                    ? DeudaEstado::Pagada
-                    : ($creditoAplicado > 0 ? DeudaEstado::ParcialmentePagada : DeudaEstado::Pendiente);
+                $status = $pendingBalance === 0
+                    ? DebtStatus::Paid
+                    : ($creditApplied > 0 ? DebtStatus::PartiallyPaid : DebtStatus::Pending);
 
-                Deuda::query()->create([
-                    'empresa_id' => $suscripcion->empresa_id,
-                    'cliente_id' => $suscripcion->cliente_id,
-                    'suscripcion_id' => $suscripcion->id,
-                    'concepto' => $suscripcion->plan->nombre.' - '.$vencimiento->format('m/Y'),
-                    'monto_cents' => $montoCents,
-                    'monto_pagado_cents' => $creditoAplicado,
-                    'saldo_pendiente_cents' => $saldoPendiente,
-                    'vencimiento' => $vencimiento->format('Y-m-d'),
-                    'estado' => $estado,
-                    'pagada_at' => $saldoPendiente === 0 ? now() : null,
+                Debt::query()->create([
+                    'company_id' => $subscription->company_id,
+                    'client_id' => $subscription->client_id,
+                    'subscription_id' => $subscription->id,
+                    'concept' => $subscription->plan->name.' - '.$dueDate->format('m/Y'),
+                    'amount_cents' => $amountCents,
+                    'paid_amount_cents' => $creditApplied,
+                    'pending_balance_cents' => $pendingBalance,
+                    'due_date' => $dueDate->format('Y-m-d'),
+                    'status' => $status,
+                    'paid_at' => $pendingBalance === 0 ? now() : null,
                 ]);
 
-                $siguiente = $this->calculateNextDate($vencimiento, $suscripcion->plan->periodicidad, $suscripcion->dia_vencimiento);
+                $nextDate = $this->calculateNextDate($dueDate, $subscription->plan->billing_cycle, $subscription->due_day);
 
-                $suscripcion->forceFill([
-                    'ultimo_periodo_generado' => $periodo,
-                    'proximo_vencimiento' => $siguiente->format('Y-m-d'),
+                $subscription->forceFill([
+                    'last_generated_period' => $period,
+                    'next_due_date' => $nextDate->format('Y-m-d'),
                 ])->save();
 
-                $generadas++;
-                $montoTotalCents += $montoCents;
+                $generated++;
+                $totalAmountCents += $amountCents;
             });
         }
 
         return [
-            'generadas' => $generadas,
-            'monto_total_cents' => $montoTotalCents,
+            'generated' => $generated,
+            'total_amount_cents' => $totalAmountCents,
         ];
     }
 
-    private function calculateNextDate(CarbonImmutable $current, string $periodicidad, int $dia): CarbonImmutable
+    private function calculateNextDate(CarbonImmutable $current, string $billingCycle, int $day): CarbonImmutable
     {
-        return match ($periodicidad) {
-            'semanal' => $current->addWeek(),
-            'quincenal' => $current->addDays(15),
-            'anual' => $current->addYear(),
-            default => $current->addMonthNoOverflow()->day(min($dia, $current->addMonthNoOverflow()->daysInMonth)),
+        return match ($billingCycle) {
+            'weekly' => $current->addWeek(),
+            'biweekly' => $current->addDays(15),
+            'yearly' => $current->addYear(),
+            default => $current->addMonthNoOverflow()->day(min($day, $current->addMonthNoOverflow()->daysInMonth)),
         };
     }
 }

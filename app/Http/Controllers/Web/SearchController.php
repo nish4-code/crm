@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers\Web;
 
-use App\Enums\DeudaEstado;
+use App\Enums\DebtStatus;
 use App\Http\Controllers\Controller;
-use App\Models\Cliente;
-use App\Models\Deuda;
+use App\Models\Client;
+use App\Models\Debt;
 use App\Services\Reconciliation\AliasNormalizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,72 +16,72 @@ class SearchController extends Controller
         private readonly AliasNormalizer $normalizer,
     ) {}
 
-    public function clientes(Request $request): JsonResponse
+    public function clients(Request $request): JsonResponse
     {
         $search = trim($request->string('q')->toString());
         $normalizedSearch = $this->normalizer->normalize($search);
 
-        $clientes = Cliente::query()
-            ->where('activo', true)
+        $clients = Client::query()
+            ->where('is_active', true)
             ->when($search !== '', function ($query) use ($search, $normalizedSearch): void {
                 $like = '%'.$search.'%';
                 $normalizedLike = '%'.($normalizedSearch ?? strtolower($search)).'%';
 
                 $query->where(function ($nested) use ($like, $normalizedLike): void {
-                    $nested->where('nombre_completo', 'like', $like)
-                        ->orWhere('documento', 'like', $like)
+                    $nested->where('full_name', 'like', $like)
+                        ->orWhere('document_number', 'like', $like)
                         ->orWhereHas('aliases', function ($aliasQuery) use ($normalizedLike): void {
-                            $aliasQuery->where('alias_normalizado', 'like', $normalizedLike);
+                            $aliasQuery->where('normalized_alias', 'like', $normalizedLike);
                         });
                 });
             })
-            ->orderBy('nombre_completo')
+            ->orderBy('full_name')
             ->limit(25)
-            ->get(['id', 'nombre_completo', 'documento']);
+            ->get(['id', 'full_name', 'document_number']);
 
-        return response()->json(['data' => $clientes]);
+        return response()->json(['data' => $clients]);
     }
 
-    public function deudasDisponibles(Request $request): JsonResponse
+    public function availableDebts(Request $request): JsonResponse
     {
         $search = trim($request->string('q')->toString());
-        $montoCents = $request->filled('monto_cents') ? (int) $request->input('monto_cents') : null;
+        $amountCents = $request->filled('amount_cents') ? (int) $request->input('amount_cents') : null;
 
-        $query = Deuda::query()
-            ->with('cliente:id,nombre_completo,documento')
-            ->whereIn('estado', [DeudaEstado::Pendiente, DeudaEstado::ParcialmentePagada, DeudaEstado::EnVerificacion])
+        $query = Debt::query()
+            ->with('client:id,full_name,document_number')
+            ->whereIn('status', [DebtStatus::Pending, DebtStatus::PartiallyPaid, DebtStatus::UnderReview])
             ->when($search !== '', function ($builder) use ($search): void {
                 $like = '%'.$search.'%';
                 $builder->where(function ($nested) use ($like): void {
-                    $nested->where('concepto', 'like', $like)
-                        ->orWhereHas('cliente', function ($clienteQuery) use ($like): void {
-                            $clienteQuery->where('nombre_completo', 'like', $like)
-                                ->orWhere('documento', 'like', $like);
+                    $nested->where('concept', 'like', $like)
+                        ->orWhereHas('client', function ($clientQuery) use ($like): void {
+                            $clientQuery->where('full_name', 'like', $like)
+                                ->orWhere('document_number', 'like', $like);
                         });
                 });
             });
 
-        if ($montoCents !== null) {
-            $query->orderByRaw('case when monto_cents = ? then 0 else 1 end', [$montoCents]);
+        if ($amountCents !== null) {
+            $query->orderByRaw('case when amount_cents = ? then 0 else 1 end', [$amountCents]);
         }
 
-        $deudas = $query
-            ->orderBy('vencimiento')
+        $debts = $query
+            ->orderBy('due_date')
             ->orderByDesc('id')
             ->limit(30)
             ->get()
-            ->map(fn (Deuda $deuda): array => [
-                'id' => $deuda->id,
-                'concepto' => $deuda->concepto,
-                'monto_cents' => $deuda->monto_cents,
-                'saldo_pendiente_cents' => $deuda->saldo_pendiente_cents,
-                'vencimiento' => $deuda->vencimiento->format('Y-m-d'),
-                'estado' => $deuda->estado->value,
-                'cliente_id' => $deuda->cliente_id,
-                'cliente_nombre' => $deuda->cliente?->nombre_completo ?? 'Sin cliente',
-                'cliente_documento' => $deuda->cliente?->documento,
+            ->map(fn (Debt $debt): array => [
+                'id' => $debt->id,
+                'concept' => $debt->concept,
+                'amount_cents' => $debt->amount_cents,
+                'pending_balance_cents' => $debt->pending_balance_cents,
+                'due_date' => $debt->due_date->format('Y-m-d'),
+                'status' => $debt->status->value,
+                'client_id' => $debt->client_id,
+                'client_name' => $debt->client?->full_name ?? 'Sin cliente',
+                'client_document' => $debt->client?->document_number,
             ]);
 
-        return response()->json(['data' => $deudas]);
+        return response()->json(['data' => $debts]);
     }
 }

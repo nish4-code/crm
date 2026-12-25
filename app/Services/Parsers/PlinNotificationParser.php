@@ -19,9 +19,9 @@ final class PlinNotificationParser implements PaymentNotificationParserInterface
         return 'plin';
     }
 
-    public function parse(string $titulo, string $cuerpo): ParsedPaymentData
+    public function parse(string $title, string $body): ParsedPaymentData
     {
-        $text = trim($cuerpo);
+        $text = trim($body);
 
         if ($text === '') {
             return new ParsedPaymentData(null, null, null, null);
@@ -38,24 +38,24 @@ final class PlinNotificationParser implements PaymentNotificationParserInterface
                 continue;
             }
 
-            $pagadorRaw = trim($matches[1]);
-            $pagadorNormalizado = $this->normalizer->normalize($pagadorRaw);
+            $payerRaw = trim($matches[1]);
+            $payerNormalized = $this->normalizer->normalize($payerRaw);
 
             try {
-                $montoCents = MoneyParser::solesToCents($matches[2]);
+                $amountCents = MoneyParser::solesToCents($matches[2]);
             } catch (InvalidArgumentException) {
                 continue;
             }
 
-            if ($montoCents <= 0) {
+            if ($amountCents <= 0) {
                 continue;
             }
 
             return new ParsedPaymentData(
-                pagadorRaw: $pagadorRaw,
-                pagadorNormalizado: $pagadorNormalizado,
-                montoCents: $montoCents,
-                codigoSeguridad: null,
+                payerRaw: $payerRaw,
+                payerNormalized: $payerNormalized,
+                amountCents: $amountCents,
+                securityCode: null,
             );
         }
 

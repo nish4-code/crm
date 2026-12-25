@@ -2,12 +2,12 @@
 
 namespace Tests\Feature;
 
-use App\Enums\DeudaEstado;
-use App\Models\Cliente;
-use App\Models\CuentaReceptora;
-use App\Models\Deuda;
-use App\Models\Dispositivo;
-use App\Models\Empresa;
+use App\Enums\DebtStatus;
+use App\Models\Client;
+use App\Models\Company;
+use App\Models\Debt;
+use App\Models\Device;
+use App\Models\ReceivingAccount;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -16,13 +16,13 @@ class ScalingPhaseOneTest extends TestCase
 {
     use RefreshDatabase;
 
-    private Empresa $empresa;
+    private Company $company;
 
     private User $user;
 
-    private CuentaReceptora $cuenta;
+    private ReceivingAccount $account;
 
-    private Dispositivo $dispositivo;
+    private Device $device;
 
     private string $plainToken = 'dev_scaling_phase1_token_1234567890';
 
@@ -30,144 +30,144 @@ class ScalingPhaseOneTest extends TestCase
     {
         parent::setUp();
 
-        $this->empresa = Empresa::query()->create([
-            'nombre' => 'Empresa Escala',
+        $this->company = Company::query()->create([
+            'name' => 'Empresa Escala',
             'slug' => 'empresa-escala',
-            'activo' => true,
+            'is_active' => true,
         ]);
 
         $this->user = User::query()->create([
-            'empresa_id' => $this->empresa->id,
+            'company_id' => $this->company->id,
             'name' => 'Admin Escala',
             'email' => 'admin@escala.pe',
             'password' => bcrypt('password'),
-            'rol' => 'admin',
-            'activo' => true,
+            'role' => 'admin',
+            'is_active' => true,
         ]);
 
-        $this->cuenta = CuentaReceptora::query()->create([
-            'empresa_id' => $this->empresa->id,
-            'nombre' => 'Yape Escala',
-            'proveedor' => 'yape',
-            'identificador' => '999888777',
-            'activo' => true,
+        $this->account = ReceivingAccount::query()->create([
+            'company_id' => $this->company->id,
+            'name' => 'Yape Escala',
+            'provider' => 'yape',
+            'identifier' => '999888777',
+            'is_active' => true,
         ]);
 
-        $this->dispositivo = Dispositivo::query()->create([
-            'empresa_id' => $this->empresa->id,
-            'cuenta_receptora_id' => $this->cuenta->id,
-            'nombre' => 'Android Escala',
+        $this->device = Device::query()->create([
+            'company_id' => $this->company->id,
+            'receiving_account_id' => $this->account->id,
+            'name' => 'Android Escala',
             'api_key_hash' => hash('sha256', $this->plainToken),
             'api_key_prefix' => substr($this->plainToken, 0, 12),
-            'activo' => true,
+            'is_active' => true,
         ]);
     }
 
-    public function test_async_search_endpoints_filter_and_isolate_by_empresa(): void
+    public function test_async_search_endpoints_filter_and_isolate_by_company(): void
     {
-        $clienteA = Cliente::query()->create([
-            'empresa_id' => $this->empresa->id,
-            'nombre_completo' => 'Carlos Mendoza',
-            'documento' => '40112233',
-            'activo' => true,
+        $clientA = Client::query()->create([
+            'company_id' => $this->company->id,
+            'full_name' => 'Carlos Mendoza',
+            'document_number' => '40112233',
+            'is_active' => true,
         ]);
 
-        $deudaOtra = Deuda::query()->create([
-            'empresa_id' => $this->empresa->id,
-            'cliente_id' => $clienteA->id,
-            'concepto' => 'Cuota octubre',
-            'monto_cents' => 5000,
-            'vencimiento' => '2026-10-10',
-            'estado' => DeudaEstado::Pendiente,
+        $otherDebt = Debt::query()->create([
+            'company_id' => $this->company->id,
+            'client_id' => $clientA->id,
+            'concept' => 'Cuota octubre',
+            'amount_cents' => 5000,
+            'due_date' => '2026-10-10',
+            'status' => DebtStatus::Pending,
         ]);
 
-        $deudaExacta = Deuda::query()->create([
-            'empresa_id' => $this->empresa->id,
-            'cliente_id' => $clienteA->id,
-            'concepto' => 'Cuota noviembre',
-            'monto_cents' => 7500,
-            'vencimiento' => '2026-11-10',
-            'estado' => DeudaEstado::Pendiente,
+        $exactDebt = Debt::query()->create([
+            'company_id' => $this->company->id,
+            'client_id' => $clientA->id,
+            'concept' => 'Cuota noviembre',
+            'amount_cents' => 7500,
+            'due_date' => '2026-11-10',
+            'status' => DebtStatus::Pending,
         ]);
 
-        $otraEmpresa = Empresa::query()->create([
-            'nombre' => 'Otra Empresa',
+        $otherCompany = Company::query()->create([
+            'name' => 'Otra Empresa',
             'slug' => 'otra-empresa',
-            'activo' => true,
+            'is_active' => true,
         ]);
 
-        $clienteOtro = Cliente::query()->create([
-            'empresa_id' => $otraEmpresa->id,
-            'nombre_completo' => 'Carlos Externo',
-            'documento' => '40998877',
-            'activo' => true,
+        $otherClient = Client::query()->create([
+            'company_id' => $otherCompany->id,
+            'full_name' => 'Carlos Externo',
+            'document_number' => '40998877',
+            'is_active' => true,
         ]);
 
-        Deuda::query()->create([
-            'empresa_id' => $otraEmpresa->id,
-            'cliente_id' => $clienteOtro->id,
-            'concepto' => 'Cuota externa',
-            'monto_cents' => 7500,
-            'vencimiento' => '2026-10-01',
-            'estado' => DeudaEstado::Pendiente,
+        Debt::query()->create([
+            'company_id' => $otherCompany->id,
+            'client_id' => $otherClient->id,
+            'concept' => 'Cuota externa',
+            'amount_cents' => 7500,
+            'due_date' => '2026-10-01',
+            'status' => DebtStatus::Pending,
         ]);
 
-        $clientesResponse = $this->actingAs($this->user)
-            ->getJson('/buscar/clientes?q=Carlos')
+        $clientsResponse = $this->actingAs($this->user)
+            ->getJson('/search/clients?q=Carlos')
             ->assertOk();
 
-        $this->assertCount(1, $clientesResponse->json('data'));
-        $this->assertSame($clienteA->id, $clientesResponse->json('data.0.id'));
+        $this->assertCount(1, $clientsResponse->json('data'));
+        $this->assertSame($clientA->id, $clientsResponse->json('data.0.id'));
 
-        $deudasResponse = $this->actingAs($this->user)
-            ->getJson('/buscar/deudas-disponibles?q=Carlos&monto_cents=7500')
+        $debtsResponse = $this->actingAs($this->user)
+            ->getJson('/search/available-debts?q=Carlos&amount_cents=7500')
             ->assertOk();
 
-        $this->assertCount(2, $deudasResponse->json('data'));
-        $this->assertSame($deudaExacta->id, $deudasResponse->json('data.0.id'));
-        $this->assertSame($deudaOtra->id, $deudasResponse->json('data.1.id'));
+        $this->assertCount(2, $debtsResponse->json('data'));
+        $this->assertSame($exactDebt->id, $debtsResponse->json('data.0.id'));
+        $this->assertSame($otherDebt->id, $debtsResponse->json('data.1.id'));
     }
 
-    public function test_suspended_empresa_is_blocked_in_web_and_api(): void
+    public function test_suspended_company_is_blocked_in_web_and_api(): void
     {
-        $this->empresa->update(['activo' => false]);
+        $this->company->update(['is_active' => false]);
 
         $this->actingAs($this->user)
             ->get('/dashboard')
             ->assertForbidden();
 
         $this->withToken($this->plainToken)
-            ->postJson('/api/v1/avisos', [
-                'app_origen' => 'com.bcp.innovacxion.yapeapp',
-                'titulo' => 'Yape!',
-                'cuerpo' => 'Yape! Juan Perez* te envio un pago por S/ 50.00',
-                'timestamp_dispositivo' => '2026-12-25T10:00:00-05:00',
+            ->postJson('/api/v1/notifications', [
+                'source_app' => 'com.bcp.innovacxion.yapeapp',
+                'title' => 'Yape!',
+                'body' => 'Yape! Juan Perez* te envio un pago por S/ 50.00',
+                'device_timestamp' => '2026-12-25T10:00:00-05:00',
             ])
             ->assertUnauthorized();
     }
 
     public function test_core_paginated_views_and_dashboard_render_successfully(): void
     {
-        $cliente = Cliente::query()->create([
-            'empresa_id' => $this->empresa->id,
-            'nombre_completo' => 'Lucia Paredes',
-            'documento' => '41223344',
-            'activo' => true,
+        $client = Client::query()->create([
+            'company_id' => $this->company->id,
+            'full_name' => 'Lucia Paredes',
+            'document_number' => '41223344',
+            'is_active' => true,
         ]);
 
-        Deuda::query()->create([
-            'empresa_id' => $this->empresa->id,
-            'cliente_id' => $cliente->id,
-            'concepto' => 'Mensualidad diciembre',
-            'monto_cents' => 8900,
-            'vencimiento' => '2026-12-20',
-            'estado' => DeudaEstado::Pendiente,
+        Debt::query()->create([
+            'company_id' => $this->company->id,
+            'client_id' => $client->id,
+            'concept' => 'Mensualidad diciembre',
+            'amount_cents' => 8900,
+            'due_date' => '2026-12-20',
+            'status' => DebtStatus::Pending,
         ]);
 
         $this->actingAs($this->user)->get('/dashboard')->assertOk();
-        $this->actingAs($this->user)->get('/clientes')->assertOk();
-        $this->actingAs($this->user)->get('/deudas')->assertOk();
-        $this->actingAs($this->user)->get('/revision')->assertOk();
-        $this->actingAs($this->user)->get('/reportes')->assertOk();
+        $this->actingAs($this->user)->get('/clients')->assertOk();
+        $this->actingAs($this->user)->get('/debts')->assertOk();
+        $this->actingAs($this->user)->get('/reconciliation')->assertOk();
+        $this->actingAs($this->user)->get('/reports')->assertOk();
     }
 }

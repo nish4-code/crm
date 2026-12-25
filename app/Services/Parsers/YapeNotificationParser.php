@@ -19,9 +19,9 @@ final class YapeNotificationParser implements PaymentNotificationParserInterface
         return 'yape';
     }
 
-    public function parse(string $titulo, string $cuerpo): ParsedPaymentData
+    public function parse(string $title, string $body): ParsedPaymentData
     {
-        $text = trim($cuerpo);
+        $text = trim($body);
 
         if ($text === '') {
             return new ParsedPaymentData(null, null, null, null);
@@ -33,29 +33,29 @@ final class YapeNotificationParser implements PaymentNotificationParserInterface
             return new ParsedPaymentData(null, null, null, null);
         }
 
-        $pagadorRaw = trim(preg_replace('/^¡?yape!\s+/iu', '', $matches[1]) ?? $matches[1]);
-        $pagadorNormalizado = $this->normalizer->normalize($pagadorRaw);
+        $payerRaw = trim(preg_replace('/^¡?yape!\s+/iu', '', $matches[1]) ?? $matches[1]);
+        $payerNormalized = $this->normalizer->normalize($payerRaw);
 
         try {
-            $montoCents = MoneyParser::solesToCents($matches[2]);
+            $amountCents = MoneyParser::solesToCents($matches[2]);
         } catch (InvalidArgumentException) {
-            return new ParsedPaymentData($pagadorRaw, $pagadorNormalizado, null, null);
+            return new ParsedPaymentData($payerRaw, $payerNormalized, null, null);
         }
 
-        if ($montoCents <= 0) {
-            return new ParsedPaymentData($pagadorRaw, $pagadorNormalizado, null, null);
+        if ($amountCents <= 0) {
+            return new ParsedPaymentData($payerRaw, $payerNormalized, null, null);
         }
 
-        $codigoSeguridad = null;
+        $securityCode = null;
         if (preg_match('/c[oó]d\.?\s*de\s*seguridad\s*es:\s*(\d{3,6})/iu', $text, $codeMatches)) {
-            $codigoSeguridad = $codeMatches[1];
+            $securityCode = $codeMatches[1];
         }
 
         return new ParsedPaymentData(
-            pagadorRaw: $pagadorRaw,
-            pagadorNormalizado: $pagadorNormalizado,
-            montoCents: $montoCents,
-            codigoSeguridad: $codigoSeguridad,
+            payerRaw: $payerRaw,
+            payerNormalized: $payerNormalized,
+            amountCents: $amountCents,
+            securityCode: $securityCode,
         );
     }
 }

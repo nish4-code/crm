@@ -2,9 +2,9 @@
 
 namespace App\Http\Middleware;
 
-use App\Enums\PagoEstado;
-use App\Models\PagoRecibido;
-use App\Support\EmpresaContext;
+use App\Enums\PaymentStatus;
+use App\Models\ReceivedPayment;
+use App\Support\CompanyContext;
 use App\Support\RolePermissions;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -23,9 +23,9 @@ class HandleInertiaRequests extends Middleware
         $user = $request->user();
         $pendingReviewCount = 0;
 
-        if ($user !== null && $user->empresa_id !== null) {
-            $pendingReviewCount = EmpresaContext::runWith($user->empresa_id, fn (): int => PagoRecibido::query()
-                ->where('estado', PagoEstado::EnRevision)
+        if ($user !== null && $user->company_id !== null) {
+            $pendingReviewCount = CompanyContext::runWith($user->company_id, fn (): int => ReceivedPayment::query()
+                ->where('status', PaymentStatus::InReview)
                 ->count());
         }
 
@@ -36,11 +36,12 @@ class HandleInertiaRequests extends Middleware
                     'id' => $user->id,
                     'name' => $user->name,
                     'email' => $user->email,
-                    'rol' => $user->rol,
-                    'permisos' => RolePermissions::forRole($user->rol),
-                    'densidad_tabla' => $user->densidad_tabla ?? 'comoda',
-                    'empresa_id' => $user->empresa_id,
-                    'empresa_nombre' => $user->empresa?->nombre,
+                    'role' => $user->role,
+                    'permissions' => RolePermissions::forRole($user->role),
+                    'table_density' => $user->table_density ?? 'comfortable',
+                    'company_id' => $user->company_id,
+                    'company_name' => $user->company?->name,
+                    'panel_theme' => $user->company?->panel_theme ?? 'cobalt',
                 ] : null,
             ],
             'nav' => [
@@ -49,7 +50,7 @@ class HandleInertiaRequests extends Middleware
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
-                'undo_pago_id' => fn () => $request->session()->get('undo_pago_id'),
+                'undo_payment_id' => fn () => $request->session()->get('undo_payment_id'),
                 'generated_token' => fn () => $request->session()->get('generated_token'),
                 'generated_device_name' => fn () => $request->session()->get('generated_device_name'),
                 'import_summary' => fn () => $request->session()->get('import_summary'),

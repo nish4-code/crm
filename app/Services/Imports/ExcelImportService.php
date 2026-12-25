@@ -2,10 +2,10 @@
 
 namespace App\Services\Imports;
 
-use App\Enums\DeudaEstado;
-use App\Models\Cliente;
-use App\Models\ClienteAlias;
-use App\Models\Deuda;
+use App\Enums\DebtStatus;
+use App\Models\Client;
+use App\Models\ClientAlias;
+use App\Models\Debt;
 use App\Services\Reconciliation\AliasNormalizer;
 use App\Support\MoneyParser;
 use Carbon\CarbonImmutable;
@@ -25,14 +25,14 @@ final class ExcelImportService
         private readonly AliasNormalizer $normalizer,
     ) {}
 
-    public function generateClientesTemplate(): StreamedResponse
+    public function generateClientsTemplate(): StreamedResponse
     {
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Clientes');
         $sheet->fromArray([
             ['nombre_completo', 'documento', 'telefono', 'alias', 'notas'],
-            ['Juan Carlos Perez', '45891234', '987654321', 'Juan Car*; J Perez*', 'Plan fibra 100 Mbps'],
+            ['Juan Carlos Pérez', '45891234', '987654321', 'Juan Car*; J Perez*', 'Plan fibra 100 Mbps'],
         ], null, 'A1');
 
         $this->styleTemplate($sheet, 'A1:E1', ['A', 'B', 'C', 'D', 'E']);
@@ -40,14 +40,14 @@ final class ExcelImportService
         return $this->streamSpreadsheet($spreadsheet, 'plantilla-clientes.xlsx');
     }
 
-    public function generateDeudasTemplate(): StreamedResponse
+    public function generateDebtsTemplate(): StreamedResponse
     {
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Deudas');
         $sheet->fromArray([
             ['documento_cliente', 'nombre_cliente', 'concepto', 'monto_soles', 'vencimiento'],
-            ['45891234', 'Juan Carlos Perez', 'Mensualidad enero 2027', '70.00', '2027-01-25'],
+            ['45891234', 'Juan Carlos Pérez', 'Mensualidad enero 2027', '70.00', '2027-01-25'],
         ], null, 'A1');
 
         $this->styleTemplate($sheet, 'A1:E1', ['A', 'B', 'C', 'D', 'E']);
@@ -55,93 +55,93 @@ final class ExcelImportService
         return $this->streamSpreadsheet($spreadsheet, 'plantilla-deudas.xlsx');
     }
 
-    public function importClientes(UploadedFile $file, string $empresaId, string $userId): array
+    public function importClients(UploadedFile $file, string $companyId, string $userId): array
     {
         $rows = $this->readRows($file);
 
         if (count($rows) < 2) {
             return [
-                'tipo' => 'clientes',
-                'creados' => 0,
-                'actualizados' => 0,
-                'aliases_creados' => 0,
-                'errores' => ['El archivo no contiene filas de datos.'],
+                'type' => 'clients',
+                'created' => 0,
+                'updated' => 0,
+                'aliases_created' => 0,
+                'errors' => ['El archivo no contiene filas de datos.'],
             ];
         }
 
         $headerMap = $this->buildHeaderMap($rows[0]);
-        $nombreCol = $this->findColumn($headerMap, ['nombre_completo', 'nombre', 'cliente']);
-        $docCol = $this->findColumn($headerMap, ['documento', 'dni', 'ruc', 'dni_ruc']);
-        $telCol = $this->findColumn($headerMap, ['telefono', 'celular', 'whatsapp']);
+        $nameCol = $this->findColumn($headerMap, ['full_name', 'nombre_completo', 'nombre', 'cliente']);
+        $docCol = $this->findColumn($headerMap, ['document_number', 'documento', 'dni', 'ruc', 'dni_ruc']);
+        $phoneCol = $this->findColumn($headerMap, ['phone', 'telefono', 'celular', 'whatsapp']);
         $aliasCol = $this->findColumn($headerMap, ['alias', 'alias_yape', 'alias_pagador']);
-        $notasCol = $this->findColumn($headerMap, ['notas', 'observaciones']);
+        $notesCol = $this->findColumn($headerMap, ['notes', 'notas', 'observaciones']);
 
-        if ($nombreCol === null) {
+        if ($nameCol === null) {
             return [
-                'tipo' => 'clientes',
-                'creados' => 0,
-                'actualizados' => 0,
-                'aliases_creados' => 0,
-                'errores' => ['Falta la columna obligatoria "nombre_completo" o "nombre".'],
+                'type' => 'clients',
+                'created' => 0,
+                'updated' => 0,
+                'aliases_created' => 0,
+                'errors' => ['Falta la columna obligatoria "nombre_completo" o "nombre".'],
             ];
         }
 
-        $creados = 0;
-        $actualizados = 0;
-        $aliasesCreados = 0;
-        $errores = [];
+        $created = 0;
+        $updated = 0;
+        $aliasesCreated = 0;
+        $errors = [];
 
         foreach (array_slice($rows, 1) as $index => $row) {
             $lineNumber = $index + 2;
-            $nombre = $this->cellString($row, $nombreCol);
-            $documento = $this->cellString($row, $docCol);
-            $telefono = $this->cellString($row, $telCol);
+            $fullName = $this->cellString($row, $nameCol);
+            $document = $this->cellString($row, $docCol);
+            $phone = $this->cellString($row, $phoneCol);
             $aliasRaw = $this->cellString($row, $aliasCol);
-            $notas = $this->cellString($row, $notasCol);
+            $notes = $this->cellString($row, $notesCol);
 
-            if ($nombre === '' && $documento === '' && $telefono === '' && $aliasRaw === '') {
+            if ($fullName === '' && $document === '' && $phone === '' && $aliasRaw === '') {
                 continue;
             }
 
-            if ($nombre === '') {
-                $errores[] = "Fila {$lineNumber}: el nombre del cliente es obligatorio.";
+            if ($fullName === '') {
+                $errors[] = "Fila {$lineNumber}: el nombre del cliente es obligatorio.";
                 continue;
             }
 
             $existing = null;
-            if ($documento !== '') {
-                $existing = Cliente::query()
-                    ->where('empresa_id', $empresaId)
-                    ->where('documento', $documento)
+            if ($document !== '') {
+                $existing = Client::query()
+                    ->where('company_id', $companyId)
+                    ->where('document_number', $document)
                     ->first();
             }
 
             if ($existing === null) {
-                $existing = Cliente::query()
-                    ->where('empresa_id', $empresaId)
-                    ->whereRaw('lower(nombre_completo) = ?', [mb_strtolower($nombre, 'UTF-8')])
+                $existing = Client::query()
+                    ->where('company_id', $companyId)
+                    ->whereRaw('lower(full_name) = ?', [mb_strtolower($fullName, 'UTF-8')])
                     ->first();
             }
 
             if ($existing !== null) {
                 $existing->update([
-                    'nombre_completo' => $nombre,
-                    'documento' => $documento !== '' ? $documento : $existing->documento,
-                    'telefono' => $telefono !== '' ? $telefono : $existing->telefono,
-                    'notas' => $notas !== '' ? $notas : $existing->notas,
+                    'full_name' => $fullName,
+                    'document_number' => $document !== '' ? $document : $existing->document_number,
+                    'phone' => $phone !== '' ? $phone : $existing->phone,
+                    'notes' => $notes !== '' ? $notes : $existing->notes,
                 ]);
-                $cliente = $existing;
-                $actualizados++;
+                $client = $existing;
+                $updated++;
             } else {
-                $cliente = Cliente::query()->create([
-                    'empresa_id' => $empresaId,
-                    'nombre_completo' => $nombre,
-                    'documento' => $documento !== '' ? $documento : null,
-                    'telefono' => $telefono !== '' ? $telefono : null,
-                    'notas' => $notas !== '' ? $notas : null,
-                    'activo' => true,
+                $client = Client::query()->create([
+                    'company_id' => $companyId,
+                    'full_name' => $fullName,
+                    'document_number' => $document !== '' ? $document : null,
+                    'phone' => $phone !== '' ? $phone : null,
+                    'notes' => $notes !== '' ? $notes : null,
+                    'is_active' => true,
                 ]);
-                $creados++;
+                $created++;
             }
 
             if ($aliasRaw !== '') {
@@ -153,162 +153,164 @@ final class ExcelImportService
                         continue;
                     }
 
-                    $aliasRecord = ClienteAlias::query()->firstOrCreate(
+                    $aliasRecord = ClientAlias::query()->firstOrCreate(
                         [
-                            'empresa_id' => $empresaId,
-                            'cliente_id' => $cliente->id,
-                            'alias_normalizado' => $normalized,
+                            'company_id' => $companyId,
+                            'client_id' => $client->id,
+                            'normalized_alias' => $normalized,
                         ],
                         [
-                            'alias_original' => $cleanAlias,
-                            'origen' => 'importacion',
+                            'raw_alias' => $cleanAlias,
+                            'source' => 'import',
                             'created_by' => $userId,
                         ]
                     );
 
                     if ($aliasRecord->wasRecentlyCreated) {
-                        $aliasesCreados++;
+                        $aliasesCreated++;
                     }
                 }
             }
         }
 
         return [
-            'tipo' => 'clientes',
-            'creados' => $creados,
-            'actualizados' => $actualizados,
-            'aliases_creados' => $aliasesCreados,
-            'errores' => array_slice($errores, 0, 15),
+            'type' => 'clients',
+            'created' => $created,
+            'updated' => $updated,
+            'aliases_created' => $aliasesCreated,
+            'errors' => array_slice($errors, 0, 15),
         ];
     }
 
-    public function importDeudas(
+    public function importDebts(
         UploadedFile $file,
-        string $empresaId,
-        bool $crearClientesFaltantes = true,
+        string $companyId,
+        bool $createMissingClients = true,
     ): array {
         $rows = $this->readRows($file);
 
         if (count($rows) < 2) {
             return [
-                'tipo' => 'deudas',
-                'creadas' => 0,
-                'clientes_creados' => 0,
-                'monto_total_cents' => 0,
-                'errores' => ['El archivo no contiene filas de datos.'],
+                'type' => 'debts',
+                'created' => 0,
+                'clients_created' => 0,
+                'total_amount_cents' => 0,
+                'errors' => ['El archivo no contiene filas de datos.'],
             ];
         }
 
         $headerMap = $this->buildHeaderMap($rows[0]);
-        $docCol = $this->findColumn($headerMap, ['documento_cliente', 'documento', 'dni', 'ruc']);
-        $nombreCol = $this->findColumn($headerMap, ['nombre_cliente', 'cliente', 'nombre_completo', 'nombre']);
-        $conceptoCol = $this->findColumn($headerMap, ['concepto', 'descripcion', 'detalle']);
-        $montoCol = $this->findColumn($headerMap, ['monto_soles', 'monto', 'importe', 'total']);
-        $vencimientoCol = $this->findColumn($headerMap, ['vencimiento', 'fecha_vencimiento', 'fecha']);
+        $docCol = $this->findColumn($headerMap, ['client_document', 'documento_cliente', 'documento', 'dni', 'ruc']);
+        $nameCol = $this->findColumn($headerMap, ['client_name', 'nombre_cliente', 'cliente', 'nombre_completo', 'nombre']);
+        $conceptCol = $this->findColumn($headerMap, ['concept', 'concepto', 'descripcion', 'detalle']);
+        $amountCol = $this->findColumn($headerMap, ['amount_soles', 'monto_soles', 'monto', 'importe', 'total']);
+        $dueDateCol = $this->findColumn($headerMap, ['due_date', 'vencimiento', 'fecha_vencimiento', 'fecha']);
 
-        if ($conceptoCol === null || $montoCol === null || $vencimientoCol === null) {
+        if ($conceptCol === null || $amountCol === null || $dueDateCol === null) {
             return [
-                'tipo' => 'deudas',
-                'creadas' => 0,
-                'clientes_creados' => 0,
-                'monto_total_cents' => 0,
-                'errores' => ['Faltan columnas obligatorias: "concepto", "monto_soles" y "vencimiento".'],
+                'type' => 'debts',
+                'created' => 0,
+                'clients_created' => 0,
+                'total_amount_cents' => 0,
+                'errors' => ['Faltan columnas obligatorias: "concepto", "monto_soles" y "vencimiento".'],
             ];
         }
 
-        if ($docCol === null && $nombreCol === null) {
+        if ($docCol === null && $nameCol === null) {
             return [
-                'tipo' => 'deudas',
-                'creadas' => 0,
-                'clientes_creados' => 0,
-                'monto_total_cents' => 0,
-                'errores' => ['Debes incluir al menos la columna "documento_cliente" o "nombre_cliente".'],
+                'type' => 'debts',
+                'created' => 0,
+                'clients_created' => 0,
+                'total_amount_cents' => 0,
+                'errors' => ['Debes incluir al menos la columna "documento_cliente" o "nombre_cliente".'],
             ];
         }
 
-        $creadas = 0;
-        $clientesCreados = 0;
-        $montoTotalCents = 0;
-        $errores = [];
+        $created = 0;
+        $clientsCreated = 0;
+        $totalAmountCents = 0;
+        $errors = [];
 
         foreach (array_slice($rows, 1) as $index => $row) {
             $lineNumber = $index + 2;
-            $documento = $this->cellString($row, $docCol);
-            $nombre = $this->cellString($row, $nombreCol);
-            $concepto = $this->cellString($row, $conceptoCol);
-            $rawMonto = $row[$montoCol] ?? null;
-            $rawFecha = $row[$vencimientoCol] ?? null;
+            $document = $this->cellString($row, $docCol);
+            $fullName = $this->cellString($row, $nameCol);
+            $concept = $this->cellString($row, $conceptCol);
+            $rawAmount = $row[$amountCol] ?? null;
+            $rawDate = $row[$dueDateCol] ?? null;
 
-            if ($documento === '' && $nombre === '' && $concepto === '' && ($rawMonto === null || trim((string) $rawMonto) === '')) {
+            if ($document === '' && $fullName === '' && $concept === '' && ($rawAmount === null || trim((string) $rawAmount) === '')) {
                 continue;
             }
 
-            if ($concepto === '') {
-                $errores[] = "Fila {$lineNumber}: el concepto es obligatorio.";
+            if ($concept === '') {
+                $errors[] = "Fila {$lineNumber}: el concepto es obligatorio.";
                 continue;
             }
 
-            $montoCents = $this->parseMontoToCents($rawMonto);
-            if ($montoCents === null || $montoCents <= 0) {
-                $errores[] = "Fila {$lineNumber}: monto invalido.";
+            $amountCents = $this->parseAmountToCents($rawAmount);
+            if ($amountCents === null || $amountCents <= 0) {
+                $errors[] = "Fila {$lineNumber}: monto inválido.";
                 continue;
             }
 
-            $vencimiento = $this->parseDate($rawFecha);
-            if ($vencimiento === null) {
-                $errores[] = "Fila {$lineNumber}: fecha de vencimiento invalida (usa AAAA-MM-DD o DD/MM/AAAA).";
+            $dueDate = $this->parseDate($rawDate);
+            if ($dueDate === null) {
+                $errors[] = "Fila {$lineNumber}: fecha de vencimiento inválida (usa AAAA-MM-DD o DD/MM/AAAA).";
                 continue;
             }
 
-            $cliente = null;
-            if ($documento !== '') {
-                $cliente = Cliente::query()
-                    ->where('empresa_id', $empresaId)
-                    ->where('documento', $documento)
+            $client = null;
+            if ($document !== '') {
+                $client = Client::query()
+                    ->where('company_id', $companyId)
+                    ->where('document_number', $document)
                     ->first();
             }
 
-            if ($cliente === null && $nombre !== '') {
-                $cliente = Cliente::query()
-                    ->where('empresa_id', $empresaId)
-                    ->whereRaw('lower(nombre_completo) = ?', [mb_strtolower($nombre, 'UTF-8')])
+            if ($client === null && $fullName !== '') {
+                $client = Client::query()
+                    ->where('company_id', $companyId)
+                    ->whereRaw('lower(full_name) = ?', [mb_strtolower($fullName, 'UTF-8')])
                     ->first();
             }
 
-            if ($cliente === null) {
-                if ($crearClientesFaltantes && $nombre !== '') {
-                    $cliente = Cliente::query()->create([
-                        'empresa_id' => $empresaId,
-                        'nombre_completo' => $nombre,
-                        'documento' => $documento !== '' ? $documento : null,
-                        'activo' => true,
+            if ($client === null) {
+                if ($createMissingClients && $fullName !== '') {
+                    $client = Client::query()->create([
+                        'company_id' => $companyId,
+                        'full_name' => $fullName,
+                        'document_number' => $document !== '' ? $document : null,
+                        'is_active' => true,
                     ]);
-                    $clientesCreados++;
+                    $clientsCreated++;
                 } else {
-                    $errores[] = "Fila {$lineNumber}: cliente no encontrado.";
+                    $errors[] = "Fila {$lineNumber}: cliente no encontrado.";
                     continue;
                 }
             }
 
-            Deuda::query()->create([
-                'empresa_id' => $empresaId,
-                'cliente_id' => $cliente->id,
-                'concepto' => $concepto,
-                'monto_cents' => $montoCents,
-                'vencimiento' => $vencimiento,
-                'estado' => DeudaEstado::Pendiente,
+            Debt::query()->create([
+                'company_id' => $companyId,
+                'client_id' => $client->id,
+                'concept' => $concept,
+                'amount_cents' => $amountCents,
+                'paid_amount_cents' => 0,
+                'pending_balance_cents' => $amountCents,
+                'due_date' => $dueDate,
+                'status' => DebtStatus::Pending,
             ]);
 
-            $creadas++;
-            $montoTotalCents += $montoCents;
+            $created++;
+            $totalAmountCents += $amountCents;
         }
 
         return [
-            'tipo' => 'deudas',
-            'creadas' => $creadas,
-            'clientes_creados' => $clientesCreados,
-            'monto_total_cents' => $montoTotalCents,
-            'errores' => array_slice($errores, 0, 15),
+            'type' => 'debts',
+            'created' => $created,
+            'clients_created' => $clientsCreated,
+            'total_amount_cents' => $totalAmountCents,
+            'errors' => array_slice($errors, 0, 15),
         ];
     }
 
@@ -354,7 +356,7 @@ final class ExcelImportService
         return trim((string) $row[$index]);
     }
 
-    private function parseMontoToCents(mixed $value): ?int
+    private function parseAmountToCents(mixed $value): ?int
     {
         if ($value === null) {
             return null;
@@ -420,7 +422,7 @@ final class ExcelImportService
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill' => [
                 'fillType' => Fill::FILL_SOLID,
-                'startColor' => ['rgb' => 'EA580C'],
+                'startColor' => ['rgb' => '18181B'],
             ],
         ]);
 

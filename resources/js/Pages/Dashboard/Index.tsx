@@ -2,8 +2,11 @@ import { Head, Link, router } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowUpRight,
+    CalendarClock,
     CheckCircle2,
+    FileCheck2,
     Inbox,
+    LifeBuoy,
     MessageSquare,
     RotateCcw,
     Smartphone,
@@ -39,141 +42,243 @@ import {
     formatSoles,
 } from '@/lib/utils';
 
-interface SerieDiariaItem {
-    fecha: string;
-    etiqueta: string;
-    monto_cents: number;
-    cantidad: number;
+interface DailySeriesItem {
+    date: string;
+    label: string;
+    amount_cents: number;
+    count: number;
 }
 
 interface AgingItem {
-    tramo: string;
-    monto_cents: number;
-    cantidad: number;
+    bucket: string;
+    amount_cents: number;
+    count: number;
     color: string;
 }
 
-interface TopMoroso {
-    cliente_id: string;
-    nombre_completo: string;
-    telefono: string | null;
-    cuotas_vencidas: number;
-    deuda_vencida_cents: number;
+interface TopDelinquent {
+    client_id: string;
+    full_name: string;
+    phone: string | null;
+    overdue_debts_count: number;
+    overdue_debt_cents: number;
 }
 
-interface PagoReciente {
+interface RecentPayment {
     id: string;
-    pagador_raw: string;
-    monto_cents: number;
-    proveedor: string;
-    cuenta_nombre: string;
-    cliente_nombre: string | null;
-    estado: string;
-    motivo_revision: string | null;
-    fecha_pago: string;
+    payer_raw: string;
+    amount_cents: number;
+    provider: string;
+    account_name: string;
+    client_name: string | null;
+    status: string;
+    review_reason: string | null;
+    payment_date: string;
 }
 
 interface DashboardProps {
     kpis: {
-        cobrado_mes_cents: number;
-        cobrado_mes_anterior_cents: number;
-        pendiente_cobro_cents: number;
-        vencido_cents: number;
-        morosidad_pct: number;
-        por_revisar_count: number;
-        conciliado_hoy_cents: number;
-        pagos_mes_count: number;
-        auto_conciliados_mes_count: number;
-        vencidas_count: number;
+        collected_month_cents: number;
+        collected_prev_month_cents: number;
+        pending_collection_cents: number;
+        overdue_cents: number;
+        delinquency_pct: number;
+        pending_review_count: number;
+        reconciled_today_cents: number;
+        month_payments_count: number;
+        auto_reconciled_month_count: number;
+        overdue_count: number;
+    };
+    todayAttention?: {
+        pending_vouchers: number;
+        payments_in_review: number;
+        promises_due_today: number;
+        open_tickets: number;
+    };
+    onboarding?: {
+        has_account: boolean;
+        has_device: boolean;
+        has_clients: boolean;
+        has_brand: boolean;
     };
     aging: AgingItem[];
-    topMorosos: TopMoroso[];
-    serieDiaria: SerieDiariaItem[];
-    ultimosPagos: PagoReciente[];
-    cuentas: Array<{
+    topDelinquents: TopDelinquent[];
+    dailySeries: DailySeriesItem[];
+    recentPayments: RecentPayment[];
+    accounts: Array<{
         id: string;
-        nombre: string;
-        proveedor: string;
-        identificador: string;
-        total_hoy_cents: number;
-        total_mes_cents: number;
-        cantidad_mes: number;
+        name: string;
+        provider: string;
+        identifier: string;
+        today_total_cents: number;
+        month_total_cents: number;
+        month_count: number;
     }>;
-    dispositivos: Array<{
+    devices: Array<{
         id: string;
-        nombre: string;
-        cuenta_nombre: string;
-        activo: boolean;
-        salud: 'activo' | 'alerta' | 'sin_senal' | 'inactivo';
-        minutos_sin_ping: number | null;
-        ultimo_ping_at: string | null;
+        name: string;
+        account_name: string;
+        is_active: boolean;
+        health: 'active' | 'warning' | 'offline' | 'inactive';
+        minutes_since_ping: number | null;
+        last_ping_at: string | null;
     }>;
 }
 
-function formatEstadoPing(salud: string, minutos: number | null): string {
-    if (salud === 'inactivo') return 'Inactivo';
-    if (minutos === null) return 'Sin señal';
-    if (minutos < 1) return 'Ahora';
-    if (minutos < 60) return `Hace ${minutos} min`;
-    return `Hace ${Math.floor(minutos / 60)} h`;
+function formatPingStatus(health: string, minutes: number | null): string {
+    if (health === 'inactive') return 'Inactivo';
+    if (minutes === null) return 'Sin señal';
+    if (minutes < 1) return 'Ahora';
+    if (minutes < 60) return `Hace ${minutes} min`;
+    return `Hace ${Math.floor(minutes / 60)} h`;
 }
 
-function PagoEstadoPill({ estado }: { estado: string }) {
-    if (estado === 'auto_conciliado') return <Badge variant="success">Automático</Badge>;
-    if (estado === 'asignado') return <Badge variant="success">Asignado</Badge>;
-    if (estado === 'ignorado') return <Badge variant="default">Ignorado</Badge>;
+function PaymentStatusPill({ status }: { status: string }) {
+    if (status === 'auto_reconciled') return <Badge variant="success">Automático</Badge>;
+    if (status === 'assigned') return <Badge variant="success">Asignado</Badge>;
+    if (status === 'ignored') return <Badge variant="default">Ignorado</Badge>;
     return <Badge variant="warning">En revisión</Badge>;
 }
 
 export default function DashboardIndex({
     kpis,
+    todayAttention = {
+        pending_vouchers: 0,
+        payments_in_review: 0,
+        promises_due_today: 0,
+        open_tickets: 0,
+    },
     aging,
-    topMorosos,
-    serieDiaria,
-    ultimosPagos,
-    cuentas,
-    dispositivos,
+    topDelinquents,
+    dailySeries,
+    recentPayments,
+    accounts,
+    devices,
 }: DashboardProps) {
-    const chartData = serieDiaria.map((item) => ({
-        etiqueta: item.etiqueta,
-        montoSoles: item.monto_cents / 100,
-        montoCents: item.monto_cents,
-        cantidad: item.cantidad,
+    const actionCards = [
+        {
+            label: 'Comprobantes por validar',
+            count: todayAttention.pending_vouchers,
+            helper: todayAttention.pending_vouchers > 0 ? 'Subidos desde el portal' : 'Al día',
+            href: '/reconciliation/vouchers',
+            icon: FileCheck2,
+        },
+        {
+            label: 'Pagos por revisar',
+            count: todayAttention.payments_in_review,
+            helper: todayAttention.payments_in_review > 0 ? 'Requieren asignación manual' : 'Al día',
+            href: '/reconciliation',
+            icon: Inbox,
+        },
+        {
+            label: 'Promesas para hoy',
+            count: todayAttention.promises_due_today,
+            helper: todayAttention.promises_due_today > 0 ? 'Compromisos que vencen hoy' : 'Sin vencimientos hoy',
+            href: '/promises',
+            icon: CalendarClock,
+        },
+        {
+            label: 'Reclamos abiertos',
+            count: todayAttention.open_tickets,
+            helper: todayAttention.open_tickets > 0 ? 'Casos pendientes de atención' : 'Sin casos abiertos',
+            href: '/tickets',
+            icon: LifeBuoy,
+        },
+    ];
+    const chartData = dailySeries.map((item) => ({
+        label: item.label,
+        amountSoles: item.amount_cents / 100,
+        amountCents: item.amount_cents,
+        count: item.count,
     }));
 
     const agingData = aging.map((item) => ({
-        tramo: item.tramo,
-        montoSoles: item.monto_cents / 100,
-        montoCents: item.monto_cents,
-        cantidad: item.cantidad,
+        bucket: item.bucket,
+        amountSoles: item.amount_cents / 100,
+        amountCents: item.amount_cents,
+        count: item.count,
         color: item.color,
     }));
 
-    const tasaAuto =
-        kpis.pagos_mes_count > 0
-            ? Math.round((kpis.auto_conciliados_mes_count / kpis.pagos_mes_count) * 100)
+    const autoRate =
+        kpis.month_payments_count > 0
+            ? Math.round((kpis.auto_reconciled_month_count / kpis.month_payments_count) * 100)
             : 0;
 
-    const totalCuentasMes = cuentas.reduce((acc, c) => acc + c.total_mes_cents, 0);
-    const dispositivosActivos = dispositivos.filter((d) => d.salud === 'activo').length;
+    const totalAccountsMonth = accounts.reduce((acc, c) => acc + c.month_total_cents, 0);
+    const activeDevicesCount = devices.filter((d) => d.health === 'active').length;
 
     return (
         <AppLayout
-            title="Centro de mando"
-            subtitle="Supervisión financiera en tiempo real, cartera en riesgo y operación diaria"
+            title="Resumen"
+            subtitle="Recaudación del mes, cartera pendiente y tareas del día"
             actions={
                 <Button asChild variant="accent" size="sm">
-                    <Link href="/revision">
+                    <Link href="/reconciliation">
                         <Inbox className="h-3.5 w-3.5" />
-                        Mesa de conciliación
-                        {kpis.por_revisar_count > 0 ? ` (${kpis.por_revisar_count})` : ''}
+                        Revisar pagos
+                        {kpis.pending_review_count > 0 ? ` (${kpis.pending_review_count})` : ''}
                     </Link>
                 </Button>
             }
         >
-            <Head title="Centro de mando" />
+            <Head title="Resumen" />
 
             <div className="space-y-5">
+                <section className="space-y-2.5">
+                    <div className="flex items-center justify-between px-0.5">
+                        <h2 className="text-xs font-semibold text-zinc-600">Pendientes de hoy</h2>
+                        <Link
+                            href="/collections"
+                            className="inline-flex items-center gap-1 text-xs font-medium text-zinc-700 hover:text-zinc-950"
+                        >
+                            Ir a cobranza activa
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                        </Link>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                        {actionCards.map((item) => {
+                            const Icon = item.icon;
+                            const hasPending = item.count > 0;
+                            return (
+                                <Link
+                                    key={item.label}
+                                    href={item.href}
+                                    className="group flex items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-4 transition-colors hover:border-zinc-300 hover:bg-zinc-50/60"
+                                >
+                                    <div className="flex min-w-0 items-center gap-3">
+                                        <div
+                                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                                                hasPending
+                                                    ? 'bg-zinc-900 text-white'
+                                                    : 'bg-zinc-100 text-zinc-500'
+                                            }`}
+                                        >
+                                            <Icon className="h-4 w-4" />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <p className="truncate text-xs font-semibold text-zinc-900">
+                                                {item.label}
+                                            </p>
+                                            <p className="truncate text-[11px] text-zinc-500">{item.helper}</p>
+                                        </div>
+                                    </div>
+                                    <div className="flex shrink-0 items-center gap-1.5">
+                                        <span
+                                            className={`text-lg font-bold tabular-nums ${
+                                                hasPending ? 'text-amber-600' : 'text-zinc-400'
+                                            }`}
+                                        >
+                                            {item.count}
+                                        </span>
+                                        <ArrowUpRight className="h-3.5 w-3.5 text-zinc-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-zinc-700" />
+                                    </div>
+                                </Link>
+                            );
+                        })}
+                    </div>
+                </section>
+
                 <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     <Card className="border-slate-200 bg-white">
                         <CardContent className="p-5">
@@ -182,10 +287,10 @@ export default function DashboardIndex({
                                 <TrendingUp className="h-4 w-4 text-blue-700" />
                             </div>
                             <p className="mt-2 text-2xl font-bold tracking-tight tabular-nums text-slate-900">
-                                {formatSoles(kpis.cobrado_mes_cents)}
+                                {formatSoles(kpis.collected_month_cents)}
                             </p>
                             <p className="mt-1 text-xs text-slate-500 tabular-nums">
-                                {kpis.pagos_mes_count} pagos · Mes ant.: {formatSoles(kpis.cobrado_mes_anterior_cents)}
+                                {kpis.month_payments_count} pagos · Mes ant.: {formatSoles(kpis.collected_prev_month_cents)}
                             </p>
                         </CardContent>
                     </Card>
@@ -197,10 +302,10 @@ export default function DashboardIndex({
                                 <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                             </div>
                             <p className="mt-2 text-2xl font-bold tracking-tight tabular-nums text-slate-900">
-                                {formatSoles(kpis.conciliado_hoy_cents)}
+                                {formatSoles(kpis.reconciled_today_cents)}
                             </p>
                             <p className="mt-1 text-xs font-medium text-emerald-700 tabular-nums">
-                                {tasaAuto}% conciliación automática
+                                {autoRate}% conciliación automática
                             </p>
                         </CardContent>
                     </Card>
@@ -210,15 +315,15 @@ export default function DashboardIndex({
                             <div className="flex items-center justify-between">
                                 <p className="text-xs font-medium text-slate-500">Cartera pendiente</p>
                                 <AlertTriangle
-                                    className={`h-4 w-4 ${kpis.vencidas_count > 0 ? 'text-red-600' : 'text-slate-400'}`}
+                                    className={`h-4 w-4 ${kpis.overdue_count > 0 ? 'text-red-600' : 'text-slate-400'}`}
                                 />
                             </div>
                             <p className="mt-2 text-2xl font-bold tracking-tight tabular-nums text-slate-900">
-                                {formatSoles(kpis.pendiente_cobro_cents)}
+                                {formatSoles(kpis.pending_collection_cents)}
                             </p>
                             <p className="mt-1 text-xs tabular-nums">
-                                <span className={kpis.vencidas_count > 0 ? 'font-semibold text-red-600' : 'text-slate-500'}>
-                                    {formatSoles(kpis.vencido_cents)} vencido ({kpis.morosidad_pct}%)
+                                <span className={kpis.overdue_count > 0 ? 'font-semibold text-red-600' : 'text-slate-500'}>
+                                    {formatSoles(kpis.overdue_cents)} vencido ({kpis.delinquency_pct}%)
                                 </span>
                             </p>
                         </CardContent>
@@ -229,8 +334,8 @@ export default function DashboardIndex({
                             <div className="flex items-center justify-between">
                                 <p className="text-xs font-medium text-slate-500">Cola de conciliación</p>
                                 <Link
-                                    href="/revision"
-                                    className="inline-flex items-center gap-0.5 text-xs font-semibold text-blue-700 hover:text-blue-800"
+                                    href="/reconciliation"
+                                    className="inline-flex items-center gap-0.5 text-xs font-semibold text-zinc-700 hover:text-zinc-900"
                                 >
                                     Atender
                                     <ArrowUpRight className="h-3.5 w-3.5" />
@@ -238,13 +343,13 @@ export default function DashboardIndex({
                             </div>
                             <p
                                 className={`mt-2 text-2xl font-bold tracking-tight tabular-nums ${
-                                    kpis.por_revisar_count > 0 ? 'text-amber-600' : 'text-slate-900'
+                                    kpis.pending_review_count > 0 ? 'text-amber-600' : 'text-slate-900'
                                 }`}
                             >
-                                {kpis.por_revisar_count}
+                                {kpis.pending_review_count}
                             </p>
                             <p className="mt-1 text-xs text-slate-500">
-                                {kpis.por_revisar_count > 0
+                                {kpis.pending_review_count > 0
                                     ? 'Pagos esperando verificación'
                                     : 'Sin pagos pendientes'}
                             </p>
@@ -277,7 +382,7 @@ export default function DashboardIndex({
                                         </defs>
                                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                                         <XAxis
-                                            dataKey="etiqueta"
+                                            dataKey="label"
                                             tickLine={false}
                                             axisLine={false}
                                             tick={{ fontSize: 11, fill: '#64748b' }}
@@ -293,15 +398,15 @@ export default function DashboardIndex({
                                             cursor={{ stroke: '#18181b', strokeWidth: 1, strokeDasharray: '3 3' }}
                                             content={({ active, payload, label }) => {
                                                 if (!active || !payload || payload.length === 0) return null;
-                                                const row = payload[0].payload as { montoCents: number; cantidad: number };
+                                                const row = payload[0].payload as { amountCents: number; count: number };
                                                 return (
                                                     <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-md">
                                                         <p className="font-medium text-slate-500">{label}</p>
                                                         <p className="mt-0.5 text-sm font-bold tabular-nums text-slate-900">
-                                                            {formatSoles(row.montoCents)}
+                                                            {formatSoles(row.amountCents)}
                                                         </p>
                                                         <p className="text-[11px] text-slate-500 tabular-nums">
-                                                            {row.cantidad} pagos
+                                                            {row.count} pagos
                                                         </p>
                                                     </div>
                                                 );
@@ -309,7 +414,7 @@ export default function DashboardIndex({
                                         />
                                         <Area
                                             type="monotone"
-                                            dataKey="montoSoles"
+                                            dataKey="amountSoles"
                                             stroke="#18181b"
                                             strokeWidth={2}
                                             fill="url(#ingresosBlue)"
@@ -336,7 +441,7 @@ export default function DashboardIndex({
                                     <BarChart data={agingData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
                                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                                         <XAxis
-                                            dataKey="tramo"
+                                            dataKey="bucket"
                                             tickLine={false}
                                             axisLine={false}
                                             tick={{ fontSize: 11, fill: '#64748b' }}
@@ -351,24 +456,24 @@ export default function DashboardIndex({
                                             content={({ active, payload }) => {
                                                 if (!active || !payload || payload.length === 0) return null;
                                                 const row = payload[0].payload as {
-                                                    tramo: string;
-                                                    montoCents: number;
-                                                    cantidad: number;
+                                                    bucket: string;
+                                                    amountCents: number;
+                                                    count: number;
                                                 };
                                                 return (
                                                     <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-md">
-                                                        <p className="font-semibold text-slate-900">{row.tramo}</p>
+                                                        <p className="font-semibold text-slate-900">{row.bucket}</p>
                                                         <p className="mt-0.5 font-bold tabular-nums text-slate-900">
-                                                            {formatSoles(row.montoCents)}
+                                                            {formatSoles(row.amountCents)}
                                                         </p>
                                                         <p className="text-[11px] text-slate-500 tabular-nums">
-                                                            {row.cantidad} cuotas
+                                                            {row.count} cuotas
                                                         </p>
                                                     </div>
                                                 );
                                             }}
                                         />
-                                        <Bar dataKey="montoSoles" radius={[6, 6, 0, 0]}>
+                                        <Bar dataKey="amountSoles" radius={[6, 6, 0, 0]}>
                                             {agingData.map((entry, idx) => (
                                                 <Cell key={idx} fill={entry.color} />
                                             ))}
@@ -392,8 +497,8 @@ export default function DashboardIndex({
                                 </CardDescription>
                             </div>
                             <Link
-                                href="/revision"
-                                className="text-xs font-semibold text-blue-700 hover:text-blue-800"
+                                href="/reconciliation"
+                                className="text-xs font-semibold text-zinc-700 hover:text-zinc-900"
                             >
                                 Ir a conciliación
                             </Link>
@@ -411,39 +516,39 @@ export default function DashboardIndex({
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {ultimosPagos.length === 0 ? (
+                                    {recentPayments.length === 0 ? (
                                         <TableRow>
                                             <TableCell colSpan={6} className="py-8 text-center text-xs text-slate-500">
                                                 Aún no se han recibido pagos.
                                             </TableCell>
                                         </TableRow>
                                     ) : (
-                                        ultimosPagos.map((pago) => (
-                                            <TableRow key={pago.id}>
+                                        recentPayments.map((payment) => (
+                                            <TableRow key={payment.id}>
                                                 <TableCell>
-                                                    <p className="text-sm font-medium text-slate-900">{pago.pagador_raw}</p>
+                                                    <p className="text-sm font-medium text-slate-900">{payment.payer_raw}</p>
                                                     <p className="text-xs text-slate-500">
-                                                        {pago.cliente_nombre ?? pago.cuenta_nombre}
+                                                        {payment.client_name ?? payment.account_name}
                                                     </p>
                                                 </TableCell>
                                                 <TableCell>
                                                     <Badge variant="outline">
-                                                        {formatProveedorLabel(pago.proveedor)}
+                                                        {formatProveedorLabel(payment.provider)}
                                                     </Badge>
                                                 </TableCell>
                                                 <TableCell>
-                                                    <PagoEstadoPill estado={pago.estado} />
+                                                    <PaymentStatusPill status={payment.status} />
                                                 </TableCell>
                                                 <TableCell className="text-xs text-slate-500 tabular-nums">
-                                                    {formatFechaHoraLima(pago.fecha_pago)}
+                                                    {formatFechaHoraLima(payment.payment_date)}
                                                 </TableCell>
                                                 <TableCell className="text-right font-semibold tabular-nums text-slate-900">
-                                                    {formatSoles(pago.monto_cents)}
+                                                    {formatSoles(payment.amount_cents)}
                                                 </TableCell>
                                                 <TableCell className="text-right">
-                                                    {pago.estado === 'en_revision' ? (
+                                                    {payment.status === 'in_review' ? (
                                                         <Button asChild size="sm" variant="accent">
-                                                            <Link href="/revision">Revisar</Link>
+                                                            <Link href="/reconciliation">Revisar</Link>
                                                         </Button>
                                                     ) : (
                                                         <Button
@@ -451,7 +556,7 @@ export default function DashboardIndex({
                                                             size="sm"
                                                             variant="ghost"
                                                             onClick={() =>
-                                                                router.post(`/revision/${pago.id}/deshacer`, {}, { preserveScroll: true })
+                                                                router.post(`/reconciliation/${payment.id}/undo`, {}, { preserveScroll: true })
                                                             }
                                                         >
                                                             <RotateCcw className="h-3.5 w-3.5" />
@@ -479,36 +584,36 @@ export default function DashboardIndex({
                                     </CardDescription>
                                 </div>
                                 <Link
-                                    href="/cobranza"
-                                    className="text-xs font-semibold text-blue-700 hover:text-blue-800"
+                                    href="/collections"
+                                    className="text-xs font-semibold text-zinc-700 hover:text-zinc-900"
                                 >
                                     Cobrar
                                 </Link>
                             </CardHeader>
                             <CardContent className="divide-y divide-slate-100 px-5 py-0">
-                                {topMorosos.length === 0 ? (
+                                {topDelinquents.length === 0 ? (
                                     <p className="py-5 text-xs text-slate-500">
                                         No hay clientes con cuotas vencidas.
                                     </p>
                                 ) : (
-                                    topMorosos.map((m) => (
-                                        <div key={m.cliente_id} className="flex items-center justify-between gap-3 py-3">
+                                    topDelinquents.map((m) => (
+                                        <div key={m.client_id} className="flex items-center justify-between gap-3 py-3">
                                             <div className="min-w-0">
                                                 <p className="truncate text-sm font-semibold text-slate-900">
-                                                    {m.nombre_completo}
+                                                    {m.full_name}
                                                 </p>
                                                 <p className="text-xs text-slate-500 tabular-nums">
-                                                    {m.cuotas_vencidas} cuotas vencidas
-                                                    {m.telefono ? ` · ${m.telefono}` : ''}
+                                                    {m.overdue_debts_count} cuotas vencidas
+                                                    {m.phone ? ` · ${m.phone}` : ''}
                                                 </p>
                                             </div>
                                             <div className="flex items-center gap-2">
                                                 <span className="text-sm font-bold tabular-nums text-red-600">
-                                                    {formatSoles(m.deuda_vencida_cents)}
+                                                    {formatSoles(m.overdue_debt_cents)}
                                                 </span>
                                                 <Button asChild size="sm" variant="outline">
-                                                    <Link href={`/clientes/${m.cliente_id}`}>
-                                                        <MessageSquare className="h-3.5 w-3.5 text-blue-700" />
+                                                    <Link href={`/clients/${m.client_id}`}>
+                                                        <MessageSquare className="h-3.5 w-3.5 text-zinc-700" />
                                                         Ficha
                                                     </Link>
                                                 </Button>
@@ -526,32 +631,32 @@ export default function DashboardIndex({
                                         Cuentas del mes
                                     </CardTitle>
                                     <Link
-                                        href="/configuracion/cuentas"
-                                        className="text-[11px] font-semibold text-blue-700"
+                                        href="/settings/accounts"
+                                        className="text-[11px] font-semibold text-zinc-700"
                                     >
                                         Editar
                                     </Link>
                                 </CardHeader>
                                 <CardContent className="space-y-3">
-                                    {cuentas.map((cuenta) => {
+                                    {accounts.map((account) => {
                                         const share =
-                                            totalCuentasMes > 0
-                                                ? Math.round((cuenta.total_mes_cents / totalCuentasMes) * 100)
+                                            totalAccountsMonth > 0
+                                                ? Math.round((account.month_total_cents / totalAccountsMonth) * 100)
                                                 : 0;
                                         return (
-                                            <div key={cuenta.id} className="space-y-1">
+                                            <div key={account.id} className="space-y-1">
                                                 <div className="flex items-center justify-between text-xs">
                                                     <span className="truncate font-medium text-slate-800">
-                                                        {cuenta.nombre}
+                                                        {account.name}
                                                     </span>
                                                     <span className="font-bold tabular-nums text-slate-900">
-                                                        {formatSoles(cuenta.total_mes_cents)}
+                                                        {formatSoles(account.month_total_cents)}
                                                     </span>
                                                 </div>
                                                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
                                                     <div
                                                         className="h-full rounded-full bg-zinc-900"
-                                                        style={{ width: `${Math.max(share, cuenta.total_mes_cents > 0 ? 8 : 0)}%` }}
+                                                        style={{ width: `${Math.max(share, account.month_total_cents > 0 ? 8 : 0)}%` }}
                                                     />
                                                 </div>
                                             </div>
@@ -563,32 +668,32 @@ export default function DashboardIndex({
                             <Card className="border-slate-200 bg-white">
                                 <CardHeader className="flex flex-row items-center justify-between pb-2">
                                     <CardTitle className="text-xs font-bold text-slate-900">
-                                        Dispositivos ({dispositivosActivos}/{dispositivos.length})
+                                        Dispositivos ({activeDevicesCount}/{devices.length})
                                     </CardTitle>
                                     <Link
-                                        href="/configuracion/sistema"
-                                        className="text-[11px] font-semibold text-blue-700"
+                                        href="/settings/system"
+                                        className="text-[11px] font-semibold text-zinc-700"
                                     >
                                         Salud
                                     </Link>
                                 </CardHeader>
                                 <CardContent className="divide-y divide-slate-100 py-0">
-                                    {dispositivos.map((d) => {
+                                    {devices.map((d) => {
                                         const dot =
-                                            d.salud === 'activo'
+                                            d.health === 'active'
                                                 ? 'bg-emerald-500'
-                                                : d.salud === 'alerta'
+                                                : d.health === 'warning'
                                                   ? 'bg-amber-500'
                                                   : 'bg-red-500';
                                         return (
                                             <div key={d.id} className="flex items-center justify-between gap-2 py-2.5 text-xs">
                                                 <div className="flex min-w-0 items-center gap-2">
                                                     <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
-                                                    <span className="truncate font-medium text-slate-800">{d.nombre}</span>
+                                                    <span className="truncate font-medium text-slate-800">{d.name}</span>
                                                 </div>
                                                 <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-slate-500 tabular-nums">
                                                     <Smartphone className="h-3 w-3 text-slate-400" />
-                                                    {formatEstadoPing(d.salud, d.minutos_sin_ping)}
+                                                    {formatPingStatus(d.health, d.minutes_since_ping)}
                                                 </span>
                                             </div>
                                         );

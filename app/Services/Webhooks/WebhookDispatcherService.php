@@ -2,8 +2,8 @@
 
 namespace App\Services\Webhooks;
 
+use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
-use App\Models\WebhookEntrega;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
@@ -14,15 +14,15 @@ final class WebhookDispatcherService
         return hash_hmac('sha256', $jsonPayload, $secret);
     }
 
-    public function sendToEndpoint(WebhookEndpoint $endpoint, string $evento, array $payload): WebhookEntrega
+    public function sendToEndpoint(WebhookEndpoint $endpoint, string $event, array $payload): WebhookDelivery
     {
         $body = json_encode([
-            'evento' => $evento,
+            'event' => $event,
             'timestamp' => now()->toIso8601String(),
             'data' => $payload,
         ], JSON_THROW_ON_ERROR);
 
-        $signature = $this->signPayload($body, $endpoint->secret_hmac);
+        $signature = $this->signPayload($body, $endpoint->hmac_secret);
         $statusCode = null;
         $ok = false;
         $responseBody = null;
@@ -31,8 +31,8 @@ final class WebhookDispatcherService
             $response = Http::timeout(5)
                 ->withHeaders([
                     'Content-Type' => 'application/json',
-                    'X-Cobros-Event' => $evento,
-                    'X-Cobros-Signature' => 'sha256='.$signature,
+                    'X-Kobra-Event' => $event,
+                    'X-Kobra-Signature' => 'sha256='.$signature,
                 ])
                 ->withBody($body, 'application/json')
                 ->post($endpoint->url);
@@ -47,18 +47,18 @@ final class WebhookDispatcherService
         }
 
         $endpoint->forceFill([
-            'ultimo_envio_at' => now(),
-            'ultimo_estado_http' => $statusCode,
+            'last_sent_at' => now(),
+            'last_http_status' => $statusCode,
         ])->save();
 
-        return WebhookEntrega::query()->create([
-            'empresa_id' => $endpoint->empresa_id,
+        return WebhookDelivery::query()->create([
+            'company_id' => $endpoint->company_id,
             'webhook_endpoint_id' => $endpoint->id,
-            'evento' => $evento,
+            'event' => $event,
             'payload' => $payload,
-            'estado_http' => $statusCode,
-            'exitoso' => $ok,
-            'respuesta' => $responseBody,
+            'http_status' => $statusCode,
+            'succeeded' => $ok,
+            'response_body' => $responseBody,
             'created_at' => now(),
         ]);
     }

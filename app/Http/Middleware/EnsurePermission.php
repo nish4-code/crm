@@ -13,7 +13,7 @@ final class EnsurePermission
     {
         $user = $request->user();
 
-        if ($user === null || ! RolePermissions::can($user->rol, $permission)) {
+        if ($user === null || ! RolePermissions::can($user->role, $permission)) {
             abort(403, 'No tienes permisos para realizar esta acción.');
         }
 

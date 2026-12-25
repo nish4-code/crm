@@ -86,13 +86,14 @@ const providerLabels: Record<string, string> = {
     bbva: 'BBVA',
     interbank: 'Interbank',
     scotiabank: 'Scotiabank',
+    other: 'Otro',
     otro: 'Otro',
 };
 
-export function formatProveedorLabel(proveedor: string | null | undefined): string {
-    if (!proveedor) {
+export function formatProveedorLabel(provider: string | null | undefined): string {
+    if (!provider) {
         return 'Otro';
     }
 
-    return providerLabels[proveedor.toLowerCase()] ?? proveedor;
+    return providerLabels[provider.toLowerCase()] ?? provider;
 }

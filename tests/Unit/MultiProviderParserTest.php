@@ -32,9 +32,9 @@ class MultiProviderParserTest extends TestCase
         );
 
         $this->assertTrue($result->isValid());
-        $this->assertSame('Ana Torres', $result->pagadorRaw);
-        $this->assertSame('ana torres', $result->pagadorNormalizado);
-        $this->assertSame(4550, $result->montoCents);
+        $this->assertSame('Ana Torres', $result->payerRaw);
+        $this->assertSame('ana torres', $result->payerNormalized);
+        $this->assertSame(4550, $result->amountCents);
     }
 
     public function test_parses_generic_bank_notification(): void
@@ -46,8 +46,8 @@ class MultiProviderParserTest extends TestCase
         );
 
         $this->assertTrue($result->isValid());
-        $this->assertSame('Juan Perez', $result->pagadorRaw);
-        $this->assertSame('juan perez', $result->pagadorNormalizado);
-        $this->assertSame(12000, $result->montoCents);
+        $this->assertSame('Juan Perez', $result->payerRaw);
+        $this->assertSame('juan perez', $result->payerNormalized);
+        $this->assertSame(12000, $result->amountCents);
     }
 }

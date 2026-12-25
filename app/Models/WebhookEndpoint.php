@@ -2,39 +2,39 @@
 
 namespace App\Models;
 
-use App\Models\Concerns\BelongsToEmpresa;
+use App\Models\Concerns\BelongsToCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class WebhookEndpoint extends Model
 {
-    use BelongsToEmpresa;
+    use BelongsToCompany;
 
     protected $table = 'webhook_endpoints';
 
     protected $fillable = [
-        'empresa_id',
-        'nombre',
+        'company_id',
+        'name',
         'url',
-        'secret_hmac',
-        'eventos',
-        'activo',
-        'ultimo_envio_at',
-        'ultimo_estado_http',
+        'hmac_secret',
+        'events',
+        'is_active',
+        'last_sent_at',
+        'last_http_status',
     ];
 
     protected function casts(): array
     {
         return [
-            'eventos' => 'array',
-            'activo' => 'boolean',
-            'ultimo_envio_at' => 'datetime',
-            'ultimo_estado_http' => 'integer',
+            'events' => 'array',
+            'is_active' => 'boolean',
+            'last_sent_at' => 'datetime',
+            'last_http_status' => 'integer',
         ];
     }
 
-    public function entregas(): HasMany
+    public function deliveries(): HasMany
     {
-        return $this->hasMany(WebhookEntrega::class, 'webhook_endpoint_id');
+        return $this->hasMany(WebhookDelivery::class, 'webhook_endpoint_id');
     }
 }

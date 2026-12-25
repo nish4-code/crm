@@ -2,10 +2,12 @@ export interface AuthUser {
     id: string;
     name: string;
     email: string;
-    rol: string;
-    densidad_tabla?: 'comoda' | 'compacta';
-    empresa_id: string;
-    empresa_nombre: string | null;
+    role: string;
+    permissions?: string[];
+    table_density?: 'comfortable' | 'compact';
+    company_id: string;
+    company_name: string | null;
+    panel_theme?: string;
 }
 
 export interface PaginatedData<T> {
@@ -21,14 +23,13 @@ export interface PaginatedData<T> {
 }
 
 export interface ImportSummary {
-    tipo: 'clientes' | 'deudas';
-    creados?: number;
-    actualizados?: number;
-    aliases_creados?: number;
-    creadas?: number;
-    clientes_creados?: number;
-    monto_total_cents?: number;
-    errores: string[];
+    type: 'clients' | 'debts';
+    created?: number;
+    updated?: number;
+    aliases_created?: number;
+    clients_created?: number;
+    total_amount_cents?: number;
+    errors: string[];
 }
 
 export interface SharedProps {
@@ -41,7 +42,7 @@ export interface SharedProps {
     flash: {
         success: string | null;
         error: string | null;
-        undo_pago_id: string | null;
+        undo_payment_id: string | null;
         generated_token: string | null;
         generated_device_name: string | null;
         import_summary: ImportSummary | null;

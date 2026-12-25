@@ -2,94 +2,94 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Enums\DeudaEstado;
+use App\Enums\DebtStatus;
 use App\Http\Controllers\Controller;
-use App\Models\Cliente;
-use App\Models\Deuda;
-use App\Models\PagoRecibido;
+use App\Models\Client;
+use App\Models\Debt;
+use App\Models\ReceivedPayment;
 use App\Support\MoneyParser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class PublicApiController extends Controller
 {
-    public function indexClientes(Request $request): JsonResponse
+    public function indexClients(): JsonResponse
     {
-        $clientes = Cliente::query()
+        $clients = Client::query()
             ->orderByDesc('id')
             ->paginate(50);
 
-        return response()->json($clientes);
+        return response()->json($clients);
     }
 
-    public function storeCliente(Request $request): JsonResponse
+    public function storeClient(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'nombre_completo' => ['required', 'string', 'max:180'],
-            'documento' => ['nullable', 'string', 'max:20'],
-            'telefono' => ['nullable', 'string', 'max:20'],
-            'notas' => ['nullable', 'string', 'max:1000'],
+            'full_name' => ['required', 'string', 'max:180'],
+            'document_number' => ['nullable', 'string', 'max:20'],
+            'phone' => ['nullable', 'string', 'max:20'],
+            'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $cliente = Cliente::query()->create([
+        $client = Client::query()->create([
             ...$validated,
-            'activo' => true,
+            'is_active' => true,
         ]);
 
-        return response()->json(['data' => $cliente], 201);
+        return response()->json(['data' => $client], 201);
     }
 
-    public function indexDeudas(Request $request): JsonResponse
+    public function indexDebts(Request $request): JsonResponse
     {
-        $deudas = Deuda::query()
-            ->with('cliente:id,nombre_completo,documento')
-            ->when($request->filled('estado'), fn ($q) => $q->where('estado', $request->string('estado')->toString()))
+        $debts = Debt::query()
+            ->with('client:id,full_name,document_number')
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')->toString()))
             ->orderByDesc('id')
             ->paginate(50);
 
-        return response()->json($deudas);
+        return response()->json($debts);
     }
 
-    public function storeDeuda(Request $request): JsonResponse
+    public function storeDebt(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'cliente_id' => ['required', 'uuid'],
-            'concepto' => ['required', 'string', 'max:180'],
-            'monto_cents' => ['nullable', 'integer', 'min:1'],
-            'monto_soles' => ['nullable', 'string'],
-            'vencimiento' => ['required', 'date'],
+            'client_id' => ['required', 'uuid'],
+            'concept' => ['required', 'string', 'max:180'],
+            'amount_cents' => ['nullable', 'integer', 'min:1'],
+            'amount_soles' => ['nullable', 'string'],
+            'due_date' => ['required', 'date'],
         ]);
 
-        $cliente = Cliente::query()->findOrFail((string) $validated['cliente_id']);
-        $montoCents = isset($validated['monto_cents'])
-            ? (int) $validated['monto_cents']
-            : MoneyParser::solesToCents((string) ($validated['monto_soles'] ?? '0'));
+        $client = Client::query()->findOrFail((string) $validated['client_id']);
+        $amountCents = isset($validated['amount_cents'])
+            ? (int) $validated['amount_cents']
+            : MoneyParser::solesToCents((string) ($validated['amount_soles'] ?? '0'));
 
-        if ($montoCents <= 0) {
+        if ($amountCents <= 0) {
             return response()->json(['message' => 'Monto inválido.'], 422);
         }
 
-        $deuda = Deuda::query()->create([
-            'empresa_id' => $cliente->empresa_id,
-            'cliente_id' => $cliente->id,
-            'concepto' => $validated['concepto'],
-            'monto_cents' => $montoCents,
-            'monto_pagado_cents' => 0,
-            'saldo_pendiente_cents' => $montoCents,
-            'vencimiento' => $validated['vencimiento'],
-            'estado' => DeudaEstado::Pendiente,
+        $debt = Debt::query()->create([
+            'company_id' => $client->company_id,
+            'client_id' => $client->id,
+            'concept' => $validated['concept'],
+            'amount_cents' => $amountCents,
+            'paid_amount_cents' => 0,
+            'pending_balance_cents' => $amountCents,
+            'due_date' => $validated['due_date'],
+            'status' => DebtStatus::Pending,
         ]);
 
-        return response()->json(['data' => $deuda], 201);
+        return response()->json(['data' => $debt], 201);
     }
 
-    public function indexPagos(): JsonResponse
+    public function indexPayments(): JsonResponse
     {
-        $pagos = PagoRecibido::query()
-            ->with(['cuentaReceptora:id,nombre,proveedor', 'deuda:id,concepto,cliente_id'])
-            ->orderByDesc('fecha_pago')
+        $payments = ReceivedPayment::query()
+            ->with(['receivingAccount:id,name,provider', 'debt:id,concept,client_id'])
+            ->orderByDesc('payment_date')
             ->paginate(50);
 
-        return response()->json($pagos);
+        return response()->json($payments);
     }
 }
