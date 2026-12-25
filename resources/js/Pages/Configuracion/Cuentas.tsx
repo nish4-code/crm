@@ -1,0 +1,449 @@
+import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { Check, Copy, Plus, Smartphone, Wallet } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import AppLayout from '@/Layouts/AppLayout';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { formatFechaHoraLima, formatProveedorLabel } from '@/lib/utils';
+import type { SharedProps } from '@/types';
+
+interface CuentaItem {
+    id: number;
+    nombre: string;
+    proveedor: string;
+    identificador: string;
+    titular_alias_propio: string | null;
+    activo: boolean;
+    dispositivos_count: number;
+}
+
+interface DispositivoItem {
+    id: number;
+    cuenta_receptora_id: number;
+    cuenta_nombre: string;
+    nombre: string;
+    api_key_prefix: string;
+    activo: boolean;
+    ultimo_ping_at: string | null;
+}
+
+interface CuentasProps {
+    cuentas: CuentaItem[];
+    dispositivos: DispositivoItem[];
+    apiEndpoint: string;
+}
+
+const providerOptions = [
+    { value: 'yape', label: 'Yape' },
+    { value: 'plin', label: 'Plin' },
+    { value: 'bcp', label: 'BCP' },
+    { value: 'bbva', label: 'BBVA' },
+    { value: 'interbank', label: 'Interbank' },
+    { value: 'scotiabank', label: 'Scotiabank' },
+    { value: 'otro', label: 'Otro banco o billetera' },
+];
+
+export default function ConfiguracionCuentas({
+    cuentas,
+    dispositivos,
+    apiEndpoint,
+}: CuentasProps) {
+    const { props } = usePage<SharedProps>();
+    const generatedToken = props.flash?.generated_token;
+    const generatedDeviceName = props.flash?.generated_device_name;
+
+    const [cuentaOpen, setCuentaOpen] = useState(false);
+    const [dispositivoOpen, setDispositivoOpen] = useState(false);
+    const [copiedToken, setCopiedToken] = useState(false);
+    const [copiedSnippet, setCopiedSnippet] = useState(false);
+
+    const cuentaForm = useForm({
+        nombre: '',
+        proveedor: 'yape',
+        identificador: '',
+        titular_alias_propio: '',
+    });
+
+    const dispositivoForm = useForm({
+        cuenta_receptora_id: cuentas[0] ? String(cuentas[0].id) : '',
+        nombre: '',
+    });
+
+    const macroDroidBody = JSON.stringify(
+        {
+            app_origen: '[not_app_package]',
+            titulo: '[not_title]',
+            cuerpo: '[not_text_big]',
+            timestamp_dispositivo:
+                '[year]-[month_digit]-[dayofmonth]T[hour]:[minute]:[second]-05:00',
+        },
+        null,
+        4
+    );
+
+    const handleCopy = async (text: string, type: 'token' | 'snippet') => {
+        await navigator.clipboard.writeText(text);
+        if (type === 'token') {
+            setCopiedToken(true);
+            setTimeout(() => setCopiedToken(false), 2000);
+        } else {
+            setCopiedSnippet(true);
+            setTimeout(() => setCopiedSnippet(false), 2000);
+        }
+    };
+
+    const handleStoreCuenta = (event: FormEvent) => {
+        event.preventDefault();
+        cuentaForm.post('/configuracion/cuentas', {
+            onSuccess: () => {
+                cuentaForm.reset('nombre', 'identificador', 'titular_alias_propio');
+                setCuentaOpen(false);
+            },
+        });
+    };
+
+    const handleStoreDispositivo = (event: FormEvent) => {
+        event.preventDefault();
+        dispositivoForm.post('/configuracion/dispositivos', {
+            onSuccess: () => {
+                dispositivoForm.reset('nombre');
+                setDispositivoOpen(false);
+            },
+        });
+    };
+
+    return (
+        <AppLayout
+            title="Cuentas y dispositivos"
+            subtitle="Configura cuentas de Yape, Plin o bancos y vincula celulares con MacroDroid"
+        >
+            <Head title="Cuentas y dispositivos" />
+
+            <div className="space-y-7">
+                {generatedToken && (
+                    <Card className="border-orange-300 bg-orange-50/70">
+                        <CardHeader>
+                            <CardTitle className="text-orange-950">
+                                Token generado para {generatedDeviceName ?? 'nuevo dispositivo'}
+                            </CardTitle>
+                            <CardDescription className="text-orange-800">
+                                Copia este Bearer Token ahora. Por seguridad no volvera a mostrarse.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <code className="flex-1 rounded-lg border border-orange-200 bg-white px-3.5 py-2.5 text-xs font-mono text-stone-900 break-all">
+                                    {generatedToken}
+                                </code>
+                                <Button
+                                    size="sm"
+                                    variant="accent"
+                                    onClick={() => handleCopy(generatedToken, 'token')}
+                                >
+                                    {copiedToken ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                                    {copiedToken ? 'Copiado' : 'Copiar token'}
+                                </Button>
+                            </div>
+
+                            <div className="space-y-2 rounded-xl border border-stone-200 bg-white p-4">
+                                <div className="flex items-center justify-between gap-2">
+                                    <p className="text-xs font-semibold text-stone-900">
+                                        Configuracion MacroDroid (POST {apiEndpoint})
+                                    </p>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => handleCopy(macroDroidBody, 'snippet')}
+                                    >
+                                        {copiedSnippet ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                                        {copiedSnippet ? 'Copiado' : 'Copiar JSON'}
+                                    </Button>
+                                </div>
+                                <p className="text-xs text-stone-600">
+                                    Encabezado: Authorization: Bearer {generatedToken}
+                                </p>
+                                <pre className="overflow-x-auto rounded-lg bg-[#181411] p-3.5 text-xs text-stone-100">
+                                    {macroDroidBody}
+                                </pre>
+                            </div>
+                        </CardContent>
+                    </Card>
+                )}
+
+                <section className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-base font-bold text-stone-900">Cuentas receptoras</h2>
+                            <p className="text-xs text-stone-500">
+                                Compatible con Yape, Plin, BCP, BBVA, Interbank y Scotiabank
+                            </p>
+                        </div>
+                        <Dialog open={cuentaOpen} onOpenChange={setCuentaOpen}>
+                            <DialogTrigger asChild>
+                                <Button variant="accent" size="sm">
+                                    <Plus className="h-4 w-4" />
+                                    Nueva cuenta
+                                </Button>
+                            </DialogTrigger>
+                            <DialogContent>
+                                <DialogHeader>
+                                    <DialogTitle>Nueva cuenta receptora</DialogTitle>
+                                    <DialogDescription>
+                                        Elige la billetera o banco e indica el alias propio para ignorar transferencias entre tus cuentas.
+                                    </DialogDescription>
+                                </DialogHeader>
+                                <form onSubmit={handleStoreCuenta} className="space-y-4">
+                                    <div className="space-y-1.5">
+                                        <Label>Proveedor</Label>
+                                        <Select
+                                            value={cuentaForm.data.proveedor}
+                                            onValueChange={(value) => cuentaForm.setData('proveedor', value)}
+                                        >
+                                            <SelectTrigger>
+                                                <SelectValue placeholder="Selecciona un proveedor" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {providerOptions.map((option) => (
+                                                    <SelectItem key={option.value} value={option.value}>
+                                                        {option.label}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="cuenta-nombre">Nombre de cuenta</Label>
+                                        <Input
+                                            id="cuenta-nombre"
+                                            placeholder="Ej. Plin Principal o Yape Caja 1"
+                                            value={cuentaForm.data.nombre}
+                                            onChange={(e) => cuentaForm.setData('nombre', e.target.value)}
+                                            required
+                                        />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="cuenta-identificador">Numero o identificador</Label>
+                                        <Input
+                                            id="cuenta-identificador"
+                                            placeholder="987654321"
+                                            value={cuentaForm.data.identificador}
+                                            onChange={(e) => cuentaForm.setData('identificador', e.target.value)}
+                                            required
+                                        />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="cuenta-alias">Alias propio (opcional)</Label>
+                                        <Input
+                                            id="cuenta-alias"
+                                            placeholder="Ej. Carlos Men*"
+                                            value={cuentaForm.data.titular_alias_propio}
+                                            onChange={(e) =>
+                                                cuentaForm.setData('titular_alias_propio', e.target.value)
+                                            }
+                                        />
+                                    </div>
+                                    <DialogFooter>
+                                        <Button type="button" variant="outline" onClick={() => setCuentaOpen(false)}>
+                                            Cancelar
+                                        </Button>
+                                        <Button type="submit" variant="accent" disabled={cuentaForm.processing}>
+                                            Guardar cuenta
+                                        </Button>
+                                    </DialogFooter>
+                                </form>
+                            </DialogContent>
+                        </Dialog>
+                    </div>
+
+                    <div className="grid gap-4 md:grid-cols-2">
+                        {cuentas.map((cuenta) => (
+                            <Card key={cuenta.id}>
+                                <CardHeader className="pb-3">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="flex items-center gap-2.5">
+                                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
+                                                <Wallet className="h-4 w-4" />
+                                            </div>
+                                            <div>
+                                                <CardTitle>{cuenta.nombre}</CardTitle>
+                                                <CardDescription className="tabular-nums">
+                                                    {cuenta.identificador}
+                                                </CardDescription>
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                            <Badge variant="accent">
+                                                {formatProveedorLabel(cuenta.proveedor)}
+                                            </Badge>
+                                            <Badge variant={cuenta.activo ? 'success' : 'default'}>
+                                                {cuenta.activo ? 'Activa' : 'Inactiva'}
+                                            </Badge>
+                                        </div>
+                                    </div>
+                                </CardHeader>
+                                <CardContent className="space-y-1 text-xs text-stone-600">
+                                    <p>
+                                        Alias propio:{' '}
+                                        <span className="font-semibold text-stone-900">
+                                            {cuenta.titular_alias_propio ?? 'No configurado'}
+                                        </span>
+                                    </p>
+                                    <p className="tabular-nums">
+                                        Dispositivos vinculados: {cuenta.dispositivos_count}
+                                    </p>
+                                </CardContent>
+                            </Card>
+                        ))}
+                    </div>
+                </section>
+
+                <section className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-base font-bold text-stone-900">
+                                Dispositivos Android (MacroDroid)
+                            </h2>
+                            <p className="text-xs text-stone-500">
+                                Cada celular se autentica con su propio Bearer Token
+                            </p>
+                        </div>
+                        <Dialog open={dispositivoOpen} onOpenChange={setDispositivoOpen}>
+                            <DialogTrigger asChild>
+                                <Button variant="default" size="sm" disabled={cuentas.length === 0}>
+                                    <Plus className="h-4 w-4" />
+                                    Registrar dispositivo
+                                </Button>
+                            </DialogTrigger>
+                            <DialogContent>
+                                <DialogHeader>
+                                    <DialogTitle>Registrar dispositivo</DialogTitle>
+                                    <DialogDescription>
+                                        Se generara un Bearer Token unico para autenticar las notificaciones desde MacroDroid.
+                                    </DialogDescription>
+                                </DialogHeader>
+                                <form onSubmit={handleStoreDispositivo} className="space-y-4">
+                                    <div className="space-y-1.5">
+                                        <Label>Cuenta receptora</Label>
+                                        <Select
+                                            value={dispositivoForm.data.cuenta_receptora_id}
+                                            onValueChange={(value) =>
+                                                dispositivoForm.setData('cuenta_receptora_id', value)
+                                            }
+                                        >
+                                            <SelectTrigger>
+                                                <SelectValue placeholder="Selecciona una cuenta" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {cuentas.map((cuenta) => (
+                                                    <SelectItem key={cuenta.id} value={String(cuenta.id)}>
+                                                        {cuenta.nombre} ({formatProveedorLabel(cuenta.proveedor)})
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="disp-nombre">Nombre del dispositivo</Label>
+                                        <Input
+                                            id="disp-nombre"
+                                            placeholder="Ej. Moto G - Caja 1"
+                                            value={dispositivoForm.data.nombre}
+                                            onChange={(e) => dispositivoForm.setData('nombre', e.target.value)}
+                                            required
+                                        />
+                                    </div>
+                                    <DialogFooter>
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={() => setDispositivoOpen(false)}
+                                        >
+                                            Cancelar
+                                        </Button>
+                                        <Button
+                                            type="submit"
+                                            variant="accent"
+                                            disabled={dispositivoForm.processing}
+                                        >
+                                            Crear y generar token
+                                        </Button>
+                                    </DialogFooter>
+                                </form>
+                            </DialogContent>
+                        </Dialog>
+                    </div>
+
+                    <Card>
+                        <CardContent className="divide-y divide-stone-100 p-0">
+                            {dispositivos.length === 0 ? (
+                                <p className="p-5 text-sm text-stone-500">
+                                    Aun no hay dispositivos registrados.
+                                </p>
+                            ) : (
+                                dispositivos.map((dispositivo) => (
+                                    <div
+                                        key={dispositivo.id}
+                                        className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+                                    >
+                                        <div className="flex items-center gap-3">
+                                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-stone-100 text-stone-600">
+                                                <Smartphone className="h-4 w-4" />
+                                            </div>
+                                            <div>
+                                                <div className="flex items-center gap-2">
+                                                    <p className="text-sm font-semibold text-stone-900">
+                                                        {dispositivo.nombre}
+                                                    </p>
+                                                    <Badge variant={dispositivo.activo ? 'success' : 'default'}>
+                                                        {dispositivo.activo ? 'Activo' : 'Inactivo'}
+                                                    </Badge>
+                                                </div>
+                                                <p className="text-xs text-stone-500 tabular-nums">
+                                                    {dispositivo.cuenta_nombre} · Prefijo {dispositivo.api_key_prefix}... ·
+                                                    Ultimo ping: {formatFechaHoraLima(dispositivo.ultimo_ping_at)}
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() =>
+                                                router.patch(
+                                                    `/configuracion/dispositivos/${dispositivo.id}/toggle`,
+                                                    {},
+                                                    { preserveScroll: true }
+                                                )
+                                            }
+                                        >
+                                            {dispositivo.activo ? 'Desactivar' : 'Activar'}
+                                        </Button>
+                                    </div>
+                                ))
+                            )}
+                        </CardContent>
+                    </Card>
+                </section>
+            </div>
+        </AppLayout>
+    );
+}

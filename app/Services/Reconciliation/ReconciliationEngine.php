@@ -1,0 +1,325 @@
+<?php
+
+namespace App\Services\Reconciliation;
+
+use App\DTOs\ReconciliationResult;
+use App\Enums\AvisoEstado;
+use App\Enums\DeudaEstado;
+use App\Enums\HistorialAccion;
+use App\Enums\MotivoRevision;
+use App\Enums\PagoEstado;
+use App\Models\AvisoCrudo;
+use App\Models\ClienteAlias;
+use App\Models\ConciliacionHistorial;
+use App\Models\CuentaReceptora;
+use App\Models\Deuda;
+use App\Models\PagoRecibido;
+use App\Services\Parsers\ParserResolver;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Throwable;
+
+final class ReconciliationEngine
+{
+    public function __construct(
+        private readonly ParserResolver $parserResolver,
+        private readonly AliasNormalizer $normalizer,
+    ) {}
+
+    public function processAviso(AvisoCrudo $aviso): ReconciliationResult
+    {
+        return DB::transaction(function () use ($aviso): ReconciliationResult {
+            $cuenta = $aviso->cuentaReceptora;
+            $proveedor = $cuenta?->proveedor ?? 'yape';
+            $parser = $this->parserResolver->resolve($proveedor);
+            $parsed = $parser->parse($aviso->titulo_raw, $aviso->cuerpo_raw);
+            $fechaPago = $this->resolveFechaPago($aviso);
+
+            if (! $parsed->isValid()) {
+                $pago = PagoRecibido::query()->create([
+                    'empresa_id' => $aviso->empresa_id,
+                    'aviso_crudo_id' => $aviso->id,
+                    'cuenta_receptora_id' => $aviso->cuenta_receptora_id,
+                    'proveedor' => $proveedor,
+                    'pagador_raw' => $parsed->pagadorRaw,
+                    'pagador_normalizado' => $parsed->pagadorNormalizado,
+                    'monto_cents' => $parsed->montoCents,
+                    'codigo_seguridad' => $parsed->codigoSeguridad,
+                    'fecha_pago' => $fechaPago,
+                    'estado' => PagoEstado::EnRevision,
+                    'motivo_revision' => MotivoRevision::DatosIncompletos,
+                ]);
+
+                $aviso->forceFill([
+                    'estado_proceso' => AvisoEstado::ErrorParseo,
+                    'error_detalle' => 'No se pudo extraer pagador o monto valido.',
+                    'procesado_at' => now(),
+                ])->save();
+
+                return new ReconciliationResult($pago, PagoEstado::EnRevision, MotivoRevision::DatosIncompletos);
+            }
+
+            if ($this->isOwnAccountTransfer($aviso->empresa_id, $parsed->pagadorNormalizado)) {
+                $pago = PagoRecibido::query()->create([
+                    'empresa_id' => $aviso->empresa_id,
+                    'aviso_crudo_id' => $aviso->id,
+                    'cuenta_receptora_id' => $aviso->cuenta_receptora_id,
+                    'proveedor' => $proveedor,
+                    'pagador_raw' => $parsed->pagadorRaw,
+                    'pagador_normalizado' => $parsed->pagadorNormalizado,
+                    'monto_cents' => $parsed->montoCents,
+                    'codigo_seguridad' => $parsed->codigoSeguridad,
+                    'fecha_pago' => $fechaPago,
+                    'estado' => PagoEstado::Ignorado,
+                    'motivo_revision' => MotivoRevision::TransferenciaPropia,
+                    'resuelto_at' => now(),
+                ]);
+
+                ConciliacionHistorial::query()->create([
+                    'empresa_id' => $aviso->empresa_id,
+                    'pago_recibido_id' => $pago->id,
+                    'deuda_id' => null,
+                    'usuario_id' => null,
+                    'accion' => HistorialAccion::Ignorar,
+                    'motivo' => 'Transferencia propia detectada automaticamente.',
+                    'estado_anterior' => ['pago_estado' => null],
+                    'estado_nuevo' => [
+                        'pago_estado' => PagoEstado::Ignorado->value,
+                        'motivo_revision' => MotivoRevision::TransferenciaPropia->value,
+                    ],
+                ]);
+
+                $this->markAvisoProcessed($aviso);
+
+                return new ReconciliationResult($pago, PagoEstado::Ignorado, MotivoRevision::TransferenciaPropia);
+            }
+
+            $isPossibleDuplicate = PagoRecibido::query()
+                ->where('empresa_id', $aviso->empresa_id)
+                ->where('cuenta_receptora_id', $aviso->cuenta_receptora_id)
+                ->where('pagador_normalizado', $parsed->pagadorNormalizado)
+                ->where('monto_cents', $parsed->montoCents)
+                ->where('aviso_crudo_id', '!=', $aviso->id)
+                ->whereBetween('fecha_pago', [
+                    $fechaPago->subMinutes(15),
+                    $fechaPago->addMinutes(15),
+                ])
+                ->exists();
+
+            if ($isPossibleDuplicate) {
+                $pago = PagoRecibido::query()->create([
+                    'empresa_id' => $aviso->empresa_id,
+                    'aviso_crudo_id' => $aviso->id,
+                    'cuenta_receptora_id' => $aviso->cuenta_receptora_id,
+                    'proveedor' => $proveedor,
+                    'pagador_raw' => $parsed->pagadorRaw,
+                    'pagador_normalizado' => $parsed->pagadorNormalizado,
+                    'monto_cents' => $parsed->montoCents,
+                    'codigo_seguridad' => $parsed->codigoSeguridad,
+                    'fecha_pago' => $fechaPago,
+                    'estado' => PagoEstado::EnRevision,
+                    'motivo_revision' => MotivoRevision::PosibleDuplicado,
+                ]);
+
+                $this->markAvisoProcessed($aviso);
+
+                return new ReconciliationResult($pago, PagoEstado::EnRevision, MotivoRevision::PosibleDuplicado);
+            }
+
+            $clienteIds = ClienteAlias::query()
+                ->where('empresa_id', $aviso->empresa_id)
+                ->where('alias_normalizado', $parsed->pagadorNormalizado)
+                ->pluck('cliente_id')
+                ->unique()
+                ->values();
+
+            if ($clienteIds->isEmpty()) {
+                $pago = PagoRecibido::query()->create([
+                    'empresa_id' => $aviso->empresa_id,
+                    'aviso_crudo_id' => $aviso->id,
+                    'cuenta_receptora_id' => $aviso->cuenta_receptora_id,
+                    'proveedor' => $proveedor,
+                    'pagador_raw' => $parsed->pagadorRaw,
+                    'pagador_normalizado' => $parsed->pagadorNormalizado,
+                    'monto_cents' => $parsed->montoCents,
+                    'codigo_seguridad' => $parsed->codigoSeguridad,
+                    'fecha_pago' => $fechaPago,
+                    'estado' => PagoEstado::EnRevision,
+                    'motivo_revision' => MotivoRevision::SinAlias,
+                ]);
+
+                $this->markAvisoProcessed($aviso);
+
+                return new ReconciliationResult($pago, PagoEstado::EnRevision, MotivoRevision::SinAlias);
+            }
+
+            $candidateDeudas = Deuda::query()
+                ->where('empresa_id', $aviso->empresa_id)
+                ->whereIn('cliente_id', $clienteIds)
+                ->where('estado', DeudaEstado::Pendiente)
+                ->where('monto_cents', $parsed->montoCents)
+                ->lockForUpdate()
+                ->get();
+
+            if ($candidateDeudas->count() === 1) {
+                $deuda = $candidateDeudas->first();
+
+                $pago = PagoRecibido::query()->create([
+                    'empresa_id' => $aviso->empresa_id,
+                    'aviso_crudo_id' => $aviso->id,
+                    'cuenta_receptora_id' => $aviso->cuenta_receptora_id,
+                    'proveedor' => $proveedor,
+                    'pagador_raw' => $parsed->pagadorRaw,
+                    'pagador_normalizado' => $parsed->pagadorNormalizado,
+                    'monto_cents' => $parsed->montoCents,
+                    'codigo_seguridad' => $parsed->codigoSeguridad,
+                    'fecha_pago' => $fechaPago,
+                    'estado' => PagoEstado::AutoConciliado,
+                    'motivo_revision' => null,
+                    'deuda_id' => $deuda->id,
+                    'resuelto_at' => now(),
+                ]);
+
+                $deuda->forceFill([
+                    'estado' => DeudaEstado::Pagada,
+                    'pago_asignado_id' => $pago->id,
+                    'empate_pago_id' => null,
+                    'pagada_at' => $pago->fecha_pago,
+                ])->save();
+
+                ConciliacionHistorial::query()->create([
+                    'empresa_id' => $aviso->empresa_id,
+                    'pago_recibido_id' => $pago->id,
+                    'deuda_id' => $deuda->id,
+                    'usuario_id' => null,
+                    'accion' => HistorialAccion::AutoAsignar,
+                    'motivo' => 'Coincidencia unica por alias y monto exacto.',
+                    'estado_anterior' => [
+                        'deuda_estado' => DeudaEstado::Pendiente->value,
+                    ],
+                    'estado_nuevo' => [
+                        'pago_estado' => PagoEstado::AutoConciliado->value,
+                        'deuda_estado' => DeudaEstado::Pagada->value,
+                        'deuda_id' => $deuda->id,
+                    ],
+                ]);
+
+                $this->markAvisoProcessed($aviso);
+
+                return new ReconciliationResult($pago, PagoEstado::AutoConciliado, null, $deuda->id);
+            }
+
+            if ($candidateDeudas->count() >= 2) {
+                $pago = PagoRecibido::query()->create([
+                    'empresa_id' => $aviso->empresa_id,
+                    'aviso_crudo_id' => $aviso->id,
+                    'cuenta_receptora_id' => $aviso->cuenta_receptora_id,
+                    'proveedor' => $proveedor,
+                    'pagador_raw' => $parsed->pagadorRaw,
+                    'pagador_normalizado' => $parsed->pagadorNormalizado,
+                    'monto_cents' => $parsed->montoCents,
+                    'codigo_seguridad' => $parsed->codigoSeguridad,
+                    'fecha_pago' => $fechaPago,
+                    'estado' => PagoEstado::EnRevision,
+                    'motivo_revision' => MotivoRevision::Empate,
+                ]);
+
+                $deudaIds = $candidateDeudas->pluck('id')->all();
+
+                Deuda::query()
+                    ->where('empresa_id', $aviso->empresa_id)
+                    ->whereIn('id', $deudaIds)
+                    ->update([
+                        'estado' => DeudaEstado::EnVerificacion->value,
+                        'empate_pago_id' => $pago->id,
+                        'updated_at' => now(),
+                    ]);
+
+                ConciliacionHistorial::query()->create([
+                    'empresa_id' => $aviso->empresa_id,
+                    'pago_recibido_id' => $pago->id,
+                    'deuda_id' => null,
+                    'usuario_id' => null,
+                    'accion' => HistorialAccion::MarcarEnVerificacion,
+                    'motivo' => 'Multiples deudas coinciden con el alias y monto.',
+                    'estado_anterior' => [
+                        'deuda_ids' => $deudaIds,
+                        'deuda_estado' => DeudaEstado::Pendiente->value,
+                    ],
+                    'estado_nuevo' => [
+                        'pago_estado' => PagoEstado::EnRevision->value,
+                        'motivo_revision' => MotivoRevision::Empate->value,
+                        'deuda_ids' => $deudaIds,
+                        'deuda_estado' => DeudaEstado::EnVerificacion->value,
+                    ],
+                ]);
+
+                $this->markAvisoProcessed($aviso);
+
+                return new ReconciliationResult($pago, PagoEstado::EnRevision, MotivoRevision::Empate);
+            }
+
+            $pago = PagoRecibido::query()->create([
+                'empresa_id' => $aviso->empresa_id,
+                'aviso_crudo_id' => $aviso->id,
+                'cuenta_receptora_id' => $aviso->cuenta_receptora_id,
+                'proveedor' => $proveedor,
+                'pagador_raw' => $parsed->pagadorRaw,
+                'pagador_normalizado' => $parsed->pagadorNormalizado,
+                'monto_cents' => $parsed->montoCents,
+                'codigo_seguridad' => $parsed->codigoSeguridad,
+                'fecha_pago' => $fechaPago,
+                'estado' => PagoEstado::EnRevision,
+                'motivo_revision' => MotivoRevision::MontoDistinto,
+            ]);
+
+            $this->markAvisoProcessed($aviso);
+
+            return new ReconciliationResult($pago, PagoEstado::EnRevision, MotivoRevision::MontoDistinto);
+        });
+    }
+
+    private function isOwnAccountTransfer(int $empresaId, ?string $pagadorNormalizado): bool
+    {
+        if ($pagadorNormalizado === null) {
+            return false;
+        }
+
+        $aliases = CuentaReceptora::query()
+            ->where('empresa_id', $empresaId)
+            ->where('activo', true)
+            ->whereNotNull('titular_alias_propio')
+            ->pluck('titular_alias_propio');
+
+        foreach ($aliases as $aliasPropio) {
+            if ($this->normalizer->normalize($aliasPropio) === $pagadorNormalizado) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function resolveFechaPago(AvisoCrudo $aviso): CarbonImmutable
+    {
+        $timestamp = $aviso->payload_raw['timestamp_dispositivo'] ?? null;
+
+        if (is_string($timestamp) && trim($timestamp) !== '') {
+            try {
+                return CarbonImmutable::parse($timestamp)->setTimezone('America/Lima');
+            } catch (Throwable) {
+            }
+        }
+
+        return CarbonImmutable::parse($aviso->recibido_at ?? now())->setTimezone('America/Lima');
+    }
+
+    private function markAvisoProcessed(AvisoCrudo $aviso): void
+    {
+        $aviso->forceFill([
+            'estado_proceso' => AvisoEstado::Procesado,
+            'error_detalle' => null,
+            'procesado_at' => now(),
+        ])->save();
+    }
+}
