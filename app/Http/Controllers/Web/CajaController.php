@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web;
 use App\Enums\PagoEstado;
 use App\Http\Controllers\Controller;
 use App\Models\AuditoriaEvento;
+use App\Models\MovimientoCaja;
 use App\Models\PagoRecibido;
 use App\Models\TurnoCaja;
 use App\Support\MoneyParser;
@@ -27,6 +28,8 @@ class CajaController extends Controller
         if ($turnoAbierto !== null) {
             $efectivoCobrado = $this->sumCashSince($turnoAbierto->abierto_at);
             $digitalCobrado = $this->sumDigitalSince($turnoAbierto->abierto_at);
+            $egresos = $this->sumMovimientos($turnoAbierto->id, 'egreso');
+            $ingresosExtra = $this->sumMovimientos($turnoAbierto->id, 'ingreso_extra');
 
             $resumenTurno = [
                 'id' => $turnoAbierto->id,
@@ -35,10 +38,28 @@ class CajaController extends Controller
                 'abierto_at' => $turnoAbierto->abierto_at->setTimezone('America/Lima')->format('Y-m-d H:i'),
                 'monto_inicial_cents' => $turnoAbierto->monto_inicial_cents,
                 'efectivo_cobrado_cents' => $efectivoCobrado,
-                'efectivo_esperado_cents' => $turnoAbierto->monto_inicial_cents + $efectivoCobrado,
+                'egresos_cents' => $egresos,
+                'ingresos_extra_cents' => $ingresosExtra,
+                'efectivo_esperado_cents' => $turnoAbierto->monto_inicial_cents + $efectivoCobrado + $ingresosExtra - $egresos,
                 'digital_conciliado_cents' => $digitalCobrado,
             ];
         }
+
+        $movimientos = MovimientoCaja::query()
+            ->with('usuario:id,name')
+            ->orderByDesc('fecha_movimiento')
+            ->limit(40)
+            ->get()
+            ->map(fn (MovimientoCaja $m): array => [
+                'id' => $m->id,
+                'tipo' => $m->tipo,
+                'categoria' => $m->categoria,
+                'monto_cents' => $m->monto_cents,
+                'descripcion' => $m->descripcion,
+                'comprobante_ref' => $m->comprobante_ref,
+                'usuario' => $m->usuario?->name ?? '-',
+                'fecha' => $m->fecha_movimiento?->setTimezone('America/Lima')->format('Y-m-d H:i'),
+            ]);
 
         $historial = TurnoCaja::query()
             ->with(['usuario:id,name', 'sucursal:id,nombre'])
@@ -63,7 +84,47 @@ class CajaController extends Controller
         return Inertia::render('Caja/Index', [
             'turnoAbierto' => $resumenTurno,
             'historial' => $historial,
+            'movimientos' => $movimientos,
         ]);
+    }
+
+    public function storeMovimiento(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'tipo' => ['required', 'in:egreso,ingreso_extra'],
+            'categoria' => ['required', 'in:gasto_operativo,proveedor,devolucion,retiro_banco,otro'],
+            'monto_soles' => ['required', 'string'],
+            'descripcion' => ['required', 'string', 'max:220'],
+            'comprobante_ref' => ['nullable', 'string', 'max:80'],
+        ]);
+
+        $montoCents = MoneyParser::solesToCents($validated['monto_soles']);
+        if ($montoCents <= 0) {
+            return back()->with('error', 'El monto del movimiento debe ser mayor a cero.');
+        }
+
+        $turnoAbierto = TurnoCaja::query()->where('estado', 'abierto')->orderByDesc('id')->first();
+
+        MovimientoCaja::query()->create([
+            'empresa_id' => (string) $request->user()->empresa_id,
+            'turno_caja_id' => $turnoAbierto?->id,
+            'usuario_id' => (string) $request->user()->id,
+            'tipo' => $validated['tipo'],
+            'categoria' => $validated['categoria'],
+            'monto_cents' => $montoCents,
+            'descripcion' => trim($validated['descripcion']),
+            'comprobante_ref' => ! empty($validated['comprobante_ref']) ? trim((string) $validated['comprobante_ref']) : null,
+            'fecha_movimiento' => now(),
+        ]);
+
+        return back()->with('success', $validated['tipo'] === 'egreso' ? 'Egreso registrado en caja.' : 'Ingreso extra registrado en caja.');
+    }
+
+    public function destroyMovimiento(MovimientoCaja $movimiento): RedirectResponse
+    {
+        $movimiento->delete();
+
+        return back()->with('success', 'Movimiento de caja eliminado.');
     }
 
     public function abrir(Request $request): RedirectResponse
@@ -105,7 +166,9 @@ class CajaController extends Controller
 
         $efectivoCobrado = $this->sumCashSince($turno->abierto_at);
         $digitalCobrado = $this->sumDigitalSince($turno->abierto_at);
-        $esperado = $turno->monto_inicial_cents + $efectivoCobrado;
+        $egresos = $this->sumMovimientos($turno->id, 'egreso');
+        $ingresosExtra = $this->sumMovimientos($turno->id, 'ingreso_extra');
+        $esperado = $turno->monto_inicial_cents + $efectivoCobrado + $ingresosExtra - $egresos;
         $contado = max(0, MoneyParser::solesToCents($validated['efectivo_contado_soles']));
         $diferencia = $contado - $esperado;
 
@@ -137,6 +200,14 @@ class CajaController extends Controller
         }
 
         return $total;
+    }
+
+    private function sumMovimientos(string $turnoId, string $tipo): int
+    {
+        return (int) MovimientoCaja::query()
+            ->where('turno_caja_id', $turnoId)
+            ->where('tipo', $tipo)
+            ->sum('monto_cents');
     }
 
     private function sumDigitalSince($since): int

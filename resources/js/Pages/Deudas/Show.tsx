@@ -1,10 +1,22 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { ArrowLeft, Ban, Banknote, Printer, Send, User } from 'lucide-react';
-import type { FormEvent } from 'react';
+import { ArrowLeft, Ban, Banknote, Layers, Percent, Printer, Send, User } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
+import { FormField, errorRing, useClientValidation } from '@/components/FormField';
+import { v } from '@/lib/validation';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    Dialog,
+    DialogBody,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -22,7 +34,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import { formatFechaCorta, formatSoles } from '@/lib/utils';
+import { formatFechaCorta, formatSoles, todayLimaIso } from '@/lib/utils';
 
 interface DeudaShowProps {
     deuda: {
@@ -70,6 +82,22 @@ interface DeudaShowProps {
         estado: string;
         enviada_at: string | null;
     }>;
+    ajustes?: Array<{
+        id: string;
+        tipo: string;
+        monto_cents: number;
+        motivo: string;
+        usuario: string;
+        created_at: string | null;
+    }>;
+    promesas?: Array<{
+        id: string;
+        monto_prometido_cents: number;
+        fecha_limite: string;
+        estado: string;
+        notas: string | null;
+        usuario: string;
+    }>;
 }
 
 export default function DeudasShow({
@@ -79,6 +107,55 @@ export default function DeudasShow({
     auditoria,
     notificaciones,
 }: DeudaShowProps) {
+    const [ajusteOpen, setAjusteOpen] = useState(false);
+    const [fracOpen, setFracOpen] = useState(false);
+
+    const ajusteForm = useForm({
+        tipo: 'descuento',
+        monto_soles: '',
+        motivo: '',
+    });
+
+    const fracForm = useForm({
+        cuotas: '3',
+        primera_fecha: todayLimaIso(),
+        frecuencia: 'mensual',
+    });
+
+    const ajusteValidation = useClientValidation<typeof ajusteForm.data>({
+        monto_soles: [v.required('Ingresa el monto del ajuste.'), v.money()],
+        motivo: [v.required('Indica el motivo del ajuste.'), v.minLength(4)],
+    });
+
+    const fracValidation = useClientValidation<typeof fracForm.data>({
+        cuotas: [v.required('Indica la cantidad de cuotas.'), v.integerRange(2, 12)],
+        primera_fecha: [v.required('Selecciona la fecha de la primera cuota.'), v.date()],
+    });
+
+    const handleAjuste = (event: FormEvent) => {
+        event.preventDefault();
+        if (!ajusteValidation.validate(ajusteForm.data)) return;
+        ajusteForm.post(`/deudas/${deuda.id}/ajustes`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                ajusteForm.reset('monto_soles', 'motivo');
+                ajusteValidation.clear();
+                setAjusteOpen(false);
+            },
+        });
+    };
+
+    const handleFraccionar = (event: FormEvent) => {
+        event.preventDefault();
+        if (!fracValidation.validate(fracForm.data)) return;
+        fracForm.post(`/deudas/${deuda.id}/fraccionar`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                fracValidation.clear();
+                setFracOpen(false);
+            },
+        });
+    };
     const isOpen =
         deuda.estado === 'pendiente' ||
         deuda.estado === 'parcialmente_pagada' ||
@@ -133,6 +210,168 @@ export default function DeudasShow({
                     </Button>
                     {isOpen && (
                         <>
+                            <Dialog open={ajusteOpen} onOpenChange={setAjusteOpen}>
+                                <DialogTrigger asChild>
+                                    <Button type="button" variant="outline" size="sm">
+                                        <Percent className="h-3.5 w-3.5" />
+                                        Mora / Descuento
+                                    </Button>
+                                </DialogTrigger>
+                                <DialogContent>
+                                    <DialogHeader icon={<Percent className="h-4 w-4" />} badge="Ajuste auditado">
+                                        <DialogTitle>Aplicar mora o descuento</DialogTitle>
+                                        <DialogDescription>
+                                            Modifica el saldo de la cuota dejando registro contable y auditoría.
+                                        </DialogDescription>
+                                    </DialogHeader>
+                                    <form onSubmit={handleAjuste} noValidate>
+                                        <DialogBody>
+                                            <div className="grid gap-3 sm:grid-cols-2">
+                                                <FormField label="Tipo de ajuste">
+                                                    <Select
+                                                        value={ajusteForm.data.tipo}
+                                                        onValueChange={(v) => ajusteForm.setData('tipo', v)}
+                                                    >
+                                                        <SelectTrigger>
+                                                            <SelectValue />
+                                                        </SelectTrigger>
+                                                        <SelectContent>
+                                                            <SelectItem value="descuento">Descuento pronto pago</SelectItem>
+                                                            <SelectItem value="condonacion">Condonación</SelectItem>
+                                                            <SelectItem value="mora">Recargo por mora</SelectItem>
+                                                        </SelectContent>
+                                                    </Select>
+                                                </FormField>
+                                                <FormField
+                                                    label="Monto (S/)"
+                                                    htmlFor="aj-monto"
+                                                    required
+                                                    error={ajusteValidation.getError('monto_soles', ajusteForm.errors)}
+                                                >
+                                                    <Input
+                                                        id="aj-monto"
+                                                        placeholder="10.00"
+                                                        className={errorRing(ajusteValidation.getError('monto_soles', ajusteForm.errors))}
+                                                        value={ajusteForm.data.monto_soles}
+                                                        onChange={(e) => {
+                                                            ajusteForm.setData('monto_soles', e.target.value);
+                                                            ajusteValidation.validateField('monto_soles', e.target.value);
+                                                        }}
+                                                    />
+                                                </FormField>
+                                            </div>
+                                            <FormField
+                                                label="Motivo"
+                                                htmlFor="aj-motivo"
+                                                required
+                                                error={ajusteValidation.getError('motivo', ajusteForm.errors)}
+                                            >
+                                                <Input
+                                                    id="aj-motivo"
+                                                    placeholder="Ej. Descuento por pago anticipado o recargo por atraso"
+                                                    className={errorRing(ajusteValidation.getError('motivo', ajusteForm.errors))}
+                                                    value={ajusteForm.data.motivo}
+                                                    onChange={(e) => {
+                                                        ajusteForm.setData('motivo', e.target.value);
+                                                        ajusteValidation.validateField('motivo', e.target.value);
+                                                    }}
+                                                />
+                                            </FormField>
+                                        </DialogBody>
+                                        <DialogFooter>
+                                            <Button type="button" variant="outline" onClick={() => setAjusteOpen(false)}>
+                                                Cancelar
+                                            </Button>
+                                            <Button type="submit" variant="accent" disabled={ajusteForm.processing}>
+                                                Aplicar ajuste
+                                            </Button>
+                                        </DialogFooter>
+                                    </form>
+                                </DialogContent>
+                            </Dialog>
+
+                            <Dialog open={fracOpen} onOpenChange={setFracOpen}>
+                                <DialogTrigger asChild>
+                                    <Button type="button" variant="outline" size="sm">
+                                        <Layers className="h-3.5 w-3.5" />
+                                        Fraccionar
+                                    </Button>
+                                </DialogTrigger>
+                                <DialogContent>
+                                    <DialogHeader icon={<Layers className="h-4 w-4" />} badge="Acuerdo de pago">
+                                        <DialogTitle>Fraccionar deuda en cuotas</DialogTitle>
+                                        <DialogDescription>
+                                            Divide el saldo actual ({formatSoles(deuda.saldo_pendiente_cents)}) en cuotas acordadas con precisión exacta en céntimos.
+                                        </DialogDescription>
+                                    </DialogHeader>
+                                    <form onSubmit={handleFraccionar} noValidate>
+                                        <DialogBody>
+                                            <div className="grid gap-3 sm:grid-cols-3">
+                                                <FormField
+                                                    label="Cuotas (2-12)"
+                                                    htmlFor="frac-cuotas"
+                                                    required
+                                                    error={fracValidation.getError('cuotas', fracForm.errors)}
+                                                >
+                                                    <Input
+                                                        id="frac-cuotas"
+                                                        type="number"
+                                                        min={2}
+                                                        max={12}
+                                                        className={errorRing(fracValidation.getError('cuotas', fracForm.errors))}
+                                                        value={fracForm.data.cuotas}
+                                                        onChange={(e) => {
+                                                            fracForm.setData('cuotas', e.target.value);
+                                                            fracValidation.validateField('cuotas', e.target.value);
+                                                        }}
+                                                    />
+                                                </FormField>
+                                                <FormField label="Frecuencia">
+                                                    <Select
+                                                        value={fracForm.data.frecuencia}
+                                                        onValueChange={(v) => fracForm.setData('frecuencia', v)}
+                                                    >
+                                                        <SelectTrigger>
+                                                            <SelectValue />
+                                                        </SelectTrigger>
+                                                        <SelectContent>
+                                                            <SelectItem value="semanal">Semanal</SelectItem>
+                                                            <SelectItem value="quincenal">Quincenal</SelectItem>
+                                                            <SelectItem value="mensual">Mensual</SelectItem>
+                                                        </SelectContent>
+                                                    </Select>
+                                                </FormField>
+                                                <FormField
+                                                    label="Primera cuota"
+                                                    htmlFor="frac-fecha"
+                                                    required
+                                                    error={fracValidation.getError('primera_fecha', fracForm.errors)}
+                                                >
+                                                    <Input
+                                                        id="frac-fecha"
+                                                        type="date"
+                                                        className={errorRing(fracValidation.getError('primera_fecha', fracForm.errors))}
+                                                        value={fracForm.data.primera_fecha}
+                                                        onChange={(e) => {
+                                                            fracForm.setData('primera_fecha', e.target.value);
+                                                            fracValidation.validateField('primera_fecha', e.target.value);
+                                                        }}
+                                                    />
+                                                </FormField>
+                                            </div>
+                                        </DialogBody>
+                                        <DialogFooter>
+                                            <Button type="button" variant="outline" onClick={() => setFracOpen(false)}>
+                                                Cancelar
+                                            </Button>
+                                            <Button type="submit" variant="accent" disabled={fracForm.processing}>
+                                                Fraccionar deuda
+                                            </Button>
+                                        </DialogFooter>
+                                    </form>
+                                </DialogContent>
+                            </Dialog>
+
                             <Button
                                 type="button"
                                 variant="outline"
@@ -141,7 +380,7 @@ export default function DeudasShow({
                                     router.post(`/cobranza/deudas/${deuda.id}/recordatorio`, { canal: 'whatsapp' }, { preserveScroll: true })
                                 }
                             >
-                                <Send className="h-3.5 w-3.5 text-emerald-600" />
+                                <Send className="h-3.5 w-3.5 text-zinc-700" />
                                 Recordatorio
                             </Button>
                             <Button
@@ -199,7 +438,7 @@ export default function DeudasShow({
                             </p>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-4 lg:col-span-6">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:col-span-6">
                             <div>
                                 <p className="text-xs text-slate-500">Monto original</p>
                                 <p className="text-lg font-bold tabular-nums text-slate-900">

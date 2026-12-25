@@ -19,19 +19,34 @@ export function formatSoles(cents: number | null | undefined): string {
     return `${negative ? '-S/ ' : 'S/ '}${formattedInteger}.${decimalPart}`;
 }
 
+const LIMA_TZ = 'America/Lima';
+
+export function todayLimaIso(addDays = 0): string {
+    const target = new Date(Date.now() + addDays * 86400000);
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: LIMA_TZ,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).format(target);
+}
+
 export function formatFechaHoraLima(isoString: string | null | undefined): string {
     if (!isoString) {
         return 'Sin fecha';
     }
 
     const date = new Date(isoString);
-    const now = new Date();
-    const sameDay =
-        date.getFullYear() === now.getFullYear() &&
-        date.getMonth() === now.getMonth() &&
-        date.getDate() === now.getDate();
+    const dateIso = new Intl.DateTimeFormat('en-CA', {
+        timeZone: LIMA_TZ,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).format(date);
+    const sameDay = dateIso === todayLimaIso();
 
     const time = date.toLocaleTimeString('es-PE', {
+        timeZone: LIMA_TZ,
         hour: '2-digit',
         minute: '2-digit',
         hour12: false,
@@ -42,6 +57,7 @@ export function formatFechaHoraLima(isoString: string | null | undefined): strin
     }
 
     const day = date.toLocaleDateString('es-PE', {
+        timeZone: LIMA_TZ,
         day: '2-digit',
         month: 'short',
     });

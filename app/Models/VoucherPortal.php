@@ -22,13 +22,22 @@ class VoucherPortal extends Model
         'archivo_path',
         'estado',
         'notas',
+        'revisado_por',
+        'revisado_at',
+        'motivo_rechazo',
     ];
 
     protected function casts(): array
     {
         return [
             'monto_cents' => 'integer',
+            'revisado_at' => 'datetime',
         ];
+    }
+
+    public function revisor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'revisado_por');
     }
 
     public function cliente(): BelongsTo

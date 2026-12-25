@@ -524,4 +524,117 @@ class EnterprisePhasesTest extends TestCase
         $this->actingAs($this->user)->get('/superadmin')->assertOk();
         $this->artisan('crm:procesar-cobranza')->assertSuccessful();
     }
+
+    public function test_v3_competitive_modules_end_to_end(): void
+    {
+        $cliente = Cliente::withoutGlobalScope('empresa')->create([
+            'empresa_id' => $this->empresa->id,
+            'nombre_completo' => 'Sofía Paredes Ruiz',
+            'documento' => '45990011',
+            'telefono' => '999888777',
+            'activo' => true,
+        ]);
+
+        $deuda1 = Deuda::withoutGlobalScope('empresa')->create([
+            'empresa_id' => $this->empresa->id,
+            'cliente_id' => $cliente->id,
+            'concepto' => 'Cuota Fibra Marzo',
+            'monto_cents' => 10000,
+            'monto_pagado_cents' => 0,
+            'saldo_pendiente_cents' => 10000,
+            'vencimiento' => '2026-03-10',
+            'estado' => DeudaEstado::Pendiente,
+        ]);
+
+        $voucher = \App\Models\VoucherPortal::withoutGlobalScope('empresa')->create([
+            'empresa_id' => $this->empresa->id,
+            'cliente_id' => $cliente->id,
+            'deuda_id' => $deuda1->id,
+            'canal' => 'yape',
+            'numero_operacion' => 'OP-778899',
+            'monto_cents' => 10000,
+            'estado' => 'pendiente',
+        ]);
+
+        $this->actingAs($this->user)->get('/revision/vouchers')->assertOk();
+        $this->actingAs($this->user)->post("/revision/vouchers/{$voucher->id}/aprobar")->assertRedirect();
+        $this->assertSame('aprobado', $voucher->fresh()->estado);
+        $this->assertSame(DeudaEstado::Pagada, $deuda1->fresh()->estado);
+
+        $deuda2 = Deuda::withoutGlobalScope('empresa')->create([
+            'empresa_id' => $this->empresa->id,
+            'cliente_id' => $cliente->id,
+            'concepto' => 'Cuota Fibra Abril',
+            'monto_cents' => 10000,
+            'monto_pagado_cents' => 0,
+            'saldo_pendiente_cents' => 10000,
+            'vencimiento' => '2026-04-10',
+            'estado' => DeudaEstado::Pendiente,
+        ]);
+
+        $this->actingAs($this->user)->post('/promesas', [
+            'deuda_id' => $deuda2->id,
+            'fecha_limite' => '2026-04-20',
+            'notas' => 'Paga el lunes por Plin',
+        ])->assertRedirect();
+        $this->actingAs($this->user)->get('/promesas')->assertOk();
+
+        $this->actingAs($this->user)->post("/deudas/{$deuda2->id}/ajustes", [
+            'tipo' => 'descuento',
+            'monto_soles' => '10.00',
+            'motivo' => 'Descuento fidelidad',
+        ])->assertRedirect();
+        $this->assertSame(9000, $deuda2->fresh()->saldo_pendiente_cents);
+
+        $this->actingAs($this->user)->post("/deudas/{$deuda2->id}/fraccionar", [
+            'cuotas' => 3,
+            'primera_fecha' => '2026-05-01',
+            'frecuencia' => 'mensual',
+        ])->assertRedirect();
+        $this->assertSame(DeudaEstado::Anulada, $deuda2->fresh()->estado);
+        $this->assertSame(
+            9000,
+            (int) Deuda::withoutGlobalScope('empresa')
+                ->where('cliente_id', $cliente->id)
+                ->where('estado', DeudaEstado::Pendiente->value)
+                ->sum('monto_cents')
+        );
+
+        $this->actingAs($this->user)->post('/cobranza/reglas', [
+            'nombre' => 'Aviso 3 días antes',
+            'dias_relativos' => -3,
+            'accion' => 'notificar_whatsapp',
+            'canal' => 'whatsapp',
+        ])->assertRedirect();
+
+        $this->actingAs($this->user)->post('/caja/abrir', ['monto_inicial_soles' => '200.00'])->assertRedirect();
+        $this->actingAs($this->user)->post('/caja/movimientos', [
+            'tipo' => 'egreso',
+            'categoria' => 'gasto_operativo',
+            'monto_soles' => '45.00',
+            'descripcion' => 'Movilidad cobranza',
+        ])->assertRedirect();
+
+        $turno = \App\Models\TurnoCaja::withoutGlobalScope('empresa')->where('estado', 'abierto')->firstOrFail();
+        $this->actingAs($this->user)->post("/caja/{$turno->id}/cerrar", [
+            'efectivo_contado_soles' => '155.00',
+        ])->assertRedirect();
+        $this->assertSame(15500, $turno->fresh()->efectivo_esperado_cents);
+        $this->assertSame(0, $turno->fresh()->diferencia_cents);
+
+        $this->actingAs($this->user)->post("/clientes/{$cliente->id}/gestiones", [
+            'canal' => 'llamada',
+            'resultado' => 'contactado',
+            'resumen' => 'Confirmó acuerdo de 3 cuotas',
+        ])->assertRedirect();
+
+        $this->actingAs($this->user)->post('/tickets', [
+            'cliente_id' => $cliente->id,
+            'asunto' => 'Consulta por fraccionamiento',
+            'descripcion' => 'Solicita cronograma por WhatsApp',
+            'prioridad' => 'media',
+        ])->assertRedirect();
+        $this->actingAs($this->user)->get('/tickets')->assertOk();
+        $this->actingAs($this->user)->get('/reportes')->assertOk();
+    }
 }

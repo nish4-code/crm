@@ -101,10 +101,10 @@ export function DataTableShell<T = unknown>({
             )}
 
             {hasToolbar && (
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-4 py-3">
-                    <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-col gap-3 border-b border-zinc-100 px-3 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                         {filterOptions && filterOptions.length > 0 && onFilterChange && (
-                            <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-zinc-200/80 bg-zinc-100/70 p-0.5">
+                            <div className="inline-flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-lg border border-zinc-200/80 bg-zinc-100/70 p-0.5 sm:flex-wrap">
                                 {filterOptions.map((opt) => {
                                     const isActive = activeFilter === opt.value;
                                     return (
@@ -113,7 +113,7 @@ export function DataTableShell<T = unknown>({
                                             type="button"
                                             onClick={() => onFilterChange(opt.value)}
                                             className={cn(
-                                                'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                                'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
                                                 isActive
                                                     ? 'bg-zinc-900 text-white shadow-xs'
                                                     : 'text-zinc-600 hover:bg-white/80 hover:text-zinc-900'
@@ -138,7 +138,7 @@ export function DataTableShell<T = unknown>({
                         {filters}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2.5">
                         {onSearchChange && (
                             <div className="relative w-full sm:w-64">
                                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />

@@ -3,6 +3,8 @@ import { Check, Copy, Plus, RefreshCw, Smartphone, Wallet } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import { ConfigNavBar } from '@/components/ConfigNavBar';
+import { FormField, errorRing, useClientValidation } from '@/components/FormField';
+import { v } from '@/lib/validation';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -113,11 +115,23 @@ export default function ConfiguracionCuentas({
         }
     };
 
+    const cuentaValidation = useClientValidation<typeof cuentaForm.data>({
+        nombre: [v.required('Ingresa el nombre de la cuenta.'), v.minLength(3)],
+        identificador: [v.required('Ingresa el número o identificador.'), v.minLength(4)],
+    });
+
+    const dispositivoValidation = useClientValidation<typeof dispositivoForm.data>({
+        cuenta_receptora_id: [v.required('Selecciona una cuenta receptora.')],
+        nombre: [v.required('Ingresa el nombre del dispositivo.'), v.minLength(3)],
+    });
+
     const handleStoreCuenta = (event: FormEvent) => {
         event.preventDefault();
+        if (!cuentaValidation.validate(cuentaForm.data)) return;
         cuentaForm.post('/configuracion/cuentas', {
             onSuccess: () => {
                 cuentaForm.reset('nombre', 'identificador', 'titular_alias_propio');
+                cuentaValidation.clear();
                 setCuentaOpen(false);
             },
         });
@@ -125,9 +139,11 @@ export default function ConfiguracionCuentas({
 
     const handleStoreDispositivo = (event: FormEvent) => {
         event.preventDefault();
+        if (!dispositivoValidation.validate(dispositivoForm.data)) return;
         dispositivoForm.post('/configuracion/dispositivos', {
             onSuccess: () => {
                 dispositivoForm.reset('nombre');
+                dispositivoValidation.clear();
                 setDispositivoOpen(false);
             },
         });
@@ -218,10 +234,9 @@ export default function ConfiguracionCuentas({
                                         Elige la billetera o banco e indica el alias propio para ignorar transferencias entre tus cuentas.
                                     </DialogDescription>
                                 </DialogHeader>
-                                <form onSubmit={handleStoreCuenta}>
+                                <form onSubmit={handleStoreCuenta} noValidate>
                                     <DialogBody>
-                                        <div className="space-y-1.5">
-                                            <Label>Proveedor</Label>
+                                        <FormField label="Proveedor">
                                             <Select
                                                 value={cuentaForm.data.proveedor}
                                                 onValueChange={(value) => cuentaForm.setData('proveedor', value)}
@@ -237,30 +252,47 @@ export default function ConfiguracionCuentas({
                                                     ))}
                                                 </SelectContent>
                                             </Select>
-                                        </div>
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="cuenta-nombre">Nombre de cuenta</Label>
+                                        </FormField>
+                                        <FormField
+                                            label="Nombre de cuenta"
+                                            htmlFor="cuenta-nombre"
+                                            required
+                                            error={cuentaValidation.getError('nombre', cuentaForm.errors)}
+                                        >
                                             <Input
                                                 id="cuenta-nombre"
                                                 placeholder="Ej. Plin Principal o Yape Caja 1"
+                                                className={errorRing(cuentaValidation.getError('nombre', cuentaForm.errors))}
                                                 value={cuentaForm.data.nombre}
-                                                onChange={(e) => cuentaForm.setData('nombre', e.target.value)}
-                                                required
+                                                onChange={(e) => {
+                                                    cuentaForm.setData('nombre', e.target.value);
+                                                    cuentaValidation.validateField('nombre', e.target.value);
+                                                }}
                                             />
-                                        </div>
+                                        </FormField>
                                         <div className="grid gap-3 sm:grid-cols-2">
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="cuenta-identificador">Número o identificador</Label>
+                                            <FormField
+                                                label="Número o identificador"
+                                                htmlFor="cuenta-identificador"
+                                                required
+                                                error={cuentaValidation.getError('identificador', cuentaForm.errors)}
+                                            >
                                                 <Input
                                                     id="cuenta-identificador"
                                                     placeholder="987654321"
+                                                    className={errorRing(cuentaValidation.getError('identificador', cuentaForm.errors))}
                                                     value={cuentaForm.data.identificador}
-                                                    onChange={(e) => cuentaForm.setData('identificador', e.target.value)}
-                                                    required
+                                                    onChange={(e) => {
+                                                        cuentaForm.setData('identificador', e.target.value);
+                                                        cuentaValidation.validateField('identificador', e.target.value);
+                                                    }}
                                                 />
-                                            </div>
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="cuenta-alias">Alias propio (opcional)</Label>
+                                            </FormField>
+                                            <FormField
+                                                label="Alias propio (opcional)"
+                                                htmlFor="cuenta-alias"
+                                                error={cuentaForm.errors.titular_alias_propio}
+                                            >
                                                 <Input
                                                     id="cuenta-alias"
                                                     placeholder="Ej. Carlos Men*"
@@ -269,7 +301,7 @@ export default function ConfiguracionCuentas({
                                                         cuentaForm.setData('titular_alias_propio', e.target.value)
                                                     }
                                                 />
-                                            </div>
+                                            </FormField>
                                         </div>
                                     </DialogBody>
                                     <DialogFooter>
@@ -366,17 +398,21 @@ export default function ConfiguracionCuentas({
                                         Se generará un Bearer Token único para autenticar las notificaciones desde MacroDroid.
                                     </DialogDescription>
                                 </DialogHeader>
-                                <form onSubmit={handleStoreDispositivo}>
+                                <form onSubmit={handleStoreDispositivo} noValidate>
                                     <DialogBody>
-                                        <div className="space-y-1.5">
-                                            <Label>Cuenta receptora</Label>
+                                        <FormField
+                                            label="Cuenta receptora"
+                                            required
+                                            error={dispositivoValidation.getError('cuenta_receptora_id', dispositivoForm.errors)}
+                                        >
                                             <Select
                                                 value={dispositivoForm.data.cuenta_receptora_id}
-                                                onValueChange={(value) =>
-                                                    dispositivoForm.setData('cuenta_receptora_id', value)
-                                                }
+                                                onValueChange={(value) => {
+                                                    dispositivoForm.setData('cuenta_receptora_id', value);
+                                                    dispositivoValidation.validateField('cuenta_receptora_id', value);
+                                                }}
                                             >
-                                                <SelectTrigger>
+                                                <SelectTrigger className={errorRing(dispositivoValidation.getError('cuenta_receptora_id', dispositivoForm.errors))}>
                                                     <SelectValue placeholder="Selecciona una cuenta" />
                                                 </SelectTrigger>
                                                 <SelectContent>
@@ -387,17 +423,24 @@ export default function ConfiguracionCuentas({
                                                     ))}
                                                 </SelectContent>
                                             </Select>
-                                        </div>
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="disp-nombre">Nombre del dispositivo</Label>
+                                        </FormField>
+                                        <FormField
+                                            label="Nombre del dispositivo"
+                                            htmlFor="disp-nombre"
+                                            required
+                                            error={dispositivoValidation.getError('nombre', dispositivoForm.errors)}
+                                        >
                                             <Input
                                                 id="disp-nombre"
                                                 placeholder="Ej. Moto G - Caja 1"
+                                                className={errorRing(dispositivoValidation.getError('nombre', dispositivoForm.errors))}
                                                 value={dispositivoForm.data.nombre}
-                                                onChange={(e) => dispositivoForm.setData('nombre', e.target.value)}
-                                                required
+                                                onChange={(e) => {
+                                                    dispositivoForm.setData('nombre', e.target.value);
+                                                    dispositivoValidation.validateField('nombre', e.target.value);
+                                                }}
                                             />
-                                        </div>
+                                        </FormField>
                                         <div className="rounded-xl border border-zinc-100 bg-zinc-50/70 px-3.5 py-2.5 text-[11px] text-zinc-600">
                                             Al crear el dispositivo se mostrará el token una sola vez para pegarlo en la cabecera Authorization de MacroDroid.
                                         </div>

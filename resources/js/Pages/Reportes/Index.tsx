@@ -98,6 +98,24 @@ interface ReportesProps {
             total_cents: number;
         }>;
     };
+    aging?: {
+        total_cents: number;
+        tramos: Array<{
+            key: string;
+            label: string;
+            count: number;
+            total_cents: number;
+        }>;
+    };
+    forecast30d?: {
+        desde: string;
+        hasta: string;
+        cuotas_proximas_cents: number;
+        cuotas_proximas_count: number;
+        suscripciones_proximas_cents: number;
+        suscripciones_proximas_count: number;
+        total_proyectado_cents: number;
+    };
 }
 
 function toLocalIso(date: Date): string {
@@ -115,6 +133,8 @@ export default function ReportesIndex({
     pagos,
     deudas,
     cierreDiario,
+    aging,
+    forecast30d,
 }: ReportesProps) {
     const [desde, setDesde] = useState(filtros.desde);
     const [hasta, setHasta] = useState(filtros.hasta);
@@ -362,6 +382,9 @@ export default function ReportesIndex({
                         </TabsTrigger>
                         <TabsTrigger value="cierre" className="tabular-nums">
                             Cierre de caja ({cierreDiario.fecha})
+                        </TabsTrigger>
+                        <TabsTrigger value="aging" className="tabular-nums">
+                            Antigüedad y proyección
                         </TabsTrigger>
                     </TabsList>
 
@@ -730,6 +753,96 @@ export default function ReportesIndex({
                                 </TableBody>
                             </Table>
                         </DataTableShell>
+                    </TabsContent>
+
+                    <TabsContent value="aging" className="space-y-4">
+                        {forecast30d && (
+                            <section className="grid grid-cols-1 divide-y divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 bg-white sm:grid-cols-3 sm:divide-y-0 sm:divide-x">
+                                <div className="p-5">
+                                    <p className="text-xs text-zinc-500">Proyección total (próximos 30 días)</p>
+                                    <p className="mt-1.5 text-2xl font-bold tabular-nums text-zinc-900">
+                                        {formatSoles(forecast30d.total_proyectado_cents)}
+                                    </p>
+                                    <p className="mt-1 text-xs text-zinc-500 tabular-nums">
+                                        {forecast30d.desde} al {forecast30d.hasta}
+                                    </p>
+                                </div>
+                                <div className="p-5">
+                                    <p className="text-xs text-zinc-500">Cuotas emitidas por vencer</p>
+                                    <p className="mt-1.5 text-2xl font-bold tabular-nums text-zinc-900">
+                                        {formatSoles(forecast30d.cuotas_proximas_cents)}
+                                    </p>
+                                    <p className="mt-1 text-xs text-zinc-500 tabular-nums">
+                                        {forecast30d.cuotas_proximas_count} cuotas abiertas
+                                    </p>
+                                </div>
+                                <div className="p-5">
+                                    <p className="text-xs text-zinc-500">Renovaciones recurrentes</p>
+                                    <p className="mt-1.5 text-2xl font-bold tabular-nums text-emerald-700">
+                                        {formatSoles(forecast30d.suscripciones_proximas_cents)}
+                                    </p>
+                                    <p className="mt-1 text-xs text-zinc-500 tabular-nums">
+                                        {forecast30d.suscripciones_proximas_count} suscripciones activas
+                                    </p>
+                                </div>
+                            </section>
+                        )}
+
+                        {aging && (
+                            <DataTableShell
+                                title="Antigüedad de cartera (Aging Report)"
+                                description="Distribución de saldo pendiente por tramos de atraso"
+                                totalCount={aging.tramos.length}
+                                itemLabel="tramos"
+                            >
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead className="w-12">#</TableHead>
+                                            <TableHead>Tramo de antigüedad</TableHead>
+                                            <TableHead className="text-right">Cuotas</TableHead>
+                                            <TableHead className="text-right">Participación</TableHead>
+                                            <TableHead className="text-right">Saldo pendiente</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {aging.tramos.map((tramo, idx) => {
+                                            const pct =
+                                                aging.total_cents > 0
+                                                    ? Math.round((tramo.total_cents / aging.total_cents) * 100)
+                                                    : 0;
+                                            return (
+                                                <TableRow key={tramo.key}>
+                                                    <TableCell className="text-xs tabular-nums text-zinc-400">
+                                                        {getRowNumber(idx)}
+                                                    </TableCell>
+                                                    <TableCell className="font-semibold text-zinc-900">
+                                                        {tramo.label}
+                                                    </TableCell>
+                                                    <TableCell className="text-right tabular-nums text-zinc-600">
+                                                        {tramo.count}
+                                                    </TableCell>
+                                                    <TableCell className="text-right tabular-nums text-zinc-600">
+                                                        <div className="inline-flex items-center gap-2">
+                                                            <div className="h-1.5 w-20 overflow-hidden rounded-full bg-zinc-100">
+                                                                <div
+                                                                    className="h-full rounded-full bg-zinc-900"
+                                                                    style={{ width: `${pct}%` }}
+                                                                />
+                                                            </div>
+                                                            <span className="w-8 text-right text-xs">{pct}%</span>
+                                                        </div>
+                                                    </TableCell>
+                                                    <TableCell className="text-right font-bold tabular-nums text-zinc-900">
+                                                        {formatSoles(tramo.total_cents)}
+                                                    </TableCell>
+                                                </TableRow>
+                                            );
+                                        })}
+                                    </TableBody>
+                                </Table>
+                            </DataTableShell>
+                        )}
                     </TabsContent>
                 </Tabs>
             </div>

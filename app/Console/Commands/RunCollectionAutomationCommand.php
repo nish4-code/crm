@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Enums\DeudaEstado;
 use App\Models\Deuda;
 use App\Models\Empresa;
+use App\Models\PromesaPago;
 use App\Models\ReglaCobranza;
 use App\Services\Collections\CollectionNotificationService;
 use App\Support\EmpresaContext;
@@ -39,6 +40,16 @@ class RunCollectionAutomationCommand extends Command
                             ->get();
 
                         foreach ($deudas as $deuda) {
+                            $tienePromesaVigente = PromesaPago::query()
+                                ->where('deuda_id', $deuda->id)
+                                ->where('estado', 'vigente')
+                                ->whereDate('fecha_limite', '>=', $today->format('Y-m-d'))
+                                ->exists();
+
+                            if ($tienePromesaVigente) {
+                                continue;
+                            }
+
                             if ($regla->accion === 'suspender_suscripcion' && $deuda->suscripcion !== null) {
                                 $deuda->suscripcion->update(['estado' => 'suspendida']);
                                 $totalAcciones++;

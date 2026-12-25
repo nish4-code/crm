@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 
 const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
     ({ className, ...props }, ref) => (
-        <div className="relative w-full overflow-auto">
+        <div className="relative w-full overflow-x-auto touch-pan-x">
             <table ref={ref} className={cn('w-full caption-bottom text-sm', className)} {...props} />
         </div>
     )
@@ -39,7 +39,7 @@ const TableHead = React.forwardRef<HTMLTableCellElement, React.ThHTMLAttributes<
     ({ className, ...props }, ref) => (
         <th
             ref={ref}
-            className={cn('h-10 px-4 text-left align-middle text-xs font-medium text-zinc-500 whitespace-nowrap', className)}
+            className={cn('h-10 px-3 text-left align-middle text-xs font-medium text-zinc-500 whitespace-nowrap sm:px-4', className)}
             {...props}
         />
     )
@@ -48,7 +48,7 @@ TableHead.displayName = 'TableHead';
 
 const TableCell = React.forwardRef<HTMLTableCellElement, React.TdHTMLAttributes<HTMLTableCellElement>>(
     ({ className, ...props }, ref) => (
-        <td ref={ref} className={cn('px-4 py-3 align-middle text-sm text-zinc-800', className)} {...props} />
+        <td ref={ref} className={cn('px-3 py-3 align-middle text-sm text-zinc-800 sm:px-4', className)} {...props} />
     )
 );
 TableCell.displayName = 'TableCell';

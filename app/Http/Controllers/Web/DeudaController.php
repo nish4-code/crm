@@ -8,8 +8,10 @@ use App\Http\Requests\Web\StoreDeudaRequest;
 use App\Models\AuditoriaEvento;
 use App\Models\Cliente;
 use App\Models\Deuda;
+use App\Models\DeudaAjuste;
 use App\Models\NotificacionCobranza;
 use App\Models\PagoAplicacion;
+use App\Models\PromesaPago;
 use App\Services\Collections\CollectionNotificationService;
 use App\Services\Imports\ExcelImportService;
 use App\Services\Notifications\PaymentAlertService;
@@ -183,6 +185,34 @@ class DeudaController extends Controller
 
         $isOpen = in_array($deuda->estado, [DeudaEstado::Pendiente, DeudaEstado::ParcialmentePagada, DeudaEstado::EnVerificacion], true);
 
+        $ajustes = DeudaAjuste::query()
+            ->with('usuario:id,name')
+            ->where('deuda_id', $deuda->id)
+            ->orderByDesc('created_at')
+            ->get()
+            ->map(fn (DeudaAjuste $a): array => [
+                'id' => $a->id,
+                'tipo' => $a->tipo,
+                'monto_cents' => $a->monto_cents,
+                'motivo' => $a->motivo,
+                'usuario' => $a->usuario?->name ?? 'Sistema',
+                'created_at' => $a->created_at?->setTimezone($tz)->format('Y-m-d H:i'),
+            ]);
+
+        $promesas = PromesaPago::query()
+            ->with('usuario:id,name')
+            ->where('deuda_id', $deuda->id)
+            ->orderByDesc('created_at')
+            ->get()
+            ->map(fn (PromesaPago $p): array => [
+                'id' => $p->id,
+                'monto_prometido_cents' => $p->monto_prometido_cents,
+                'fecha_limite' => $p->fecha_limite->format('Y-m-d'),
+                'estado' => $p->estado,
+                'notas' => $p->notas,
+                'usuario' => $p->usuario?->name ?? 'Sistema',
+            ]);
+
         return Inertia::render('Deudas/Show', [
             'deuda' => [
                 'id' => $deuda->id,
@@ -209,6 +239,8 @@ class DeudaController extends Controller
             'aplicaciones' => $aplicaciones,
             'auditoria' => $auditoria,
             'notificaciones' => $notificaciones,
+            'ajustes' => $ajustes,
+            'promesas' => $promesas,
         ]);
     }
 

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
+import { ConciliacionNavBar } from '@/components/ConciliacionNavBar';
 import { PaginationBar } from '@/components/PaginationBar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -296,7 +297,7 @@ function InspectorPanel({
                             <p className="text-xs font-semibold text-slate-700">
                                 Distribuir {formatSoles(pago.monto_cents)} en una o varias cuotas
                             </p>
-                            <div className="relative w-64">
+                            <div className="relative w-full sm:w-64">
                                 <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
                                 <Input
                                     value={searchQuery}
@@ -687,6 +688,8 @@ export default function RevisionIndex({
             subtitle="Vista dividida de alta velocidad para conciliar pagos en uno o dos clics (atajos J / K)"
         >
             <Head title="Mesa de conciliación" />
+
+            <ConciliacionNavBar />
 
             <Tabs defaultValue="pendientes" className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">

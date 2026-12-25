@@ -14,7 +14,7 @@ export function ConfigNavBar() {
     const { url } = usePage();
 
     return (
-        <div className="mb-5 flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-200 bg-white p-1.5">
+        <div className="mb-5 flex flex-nowrap items-center gap-1.5 overflow-x-auto rounded-xl border border-zinc-200 bg-white p-1.5 sm:flex-wrap">
             {configTabs.map((tab) => {
                 const active = url.startsWith(tab.href);
                 const Icon = tab.icon;
@@ -23,7 +23,7 @@ export function ConfigNavBar() {
                         key={tab.href}
                         href={tab.href}
                         className={cn(
-                            'inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
+                            'inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
                             active
                                 ? 'bg-zinc-900 text-white shadow-xs'
                                 : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'

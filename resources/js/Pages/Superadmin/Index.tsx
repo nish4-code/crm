@@ -3,6 +3,8 @@ import { Building2, Plus, Power } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import { DataTableShell, TableEmptyRow, getRowNumber, useTableSelection } from '@/components/DataTableShell';
+import { FormField, errorRing, useClientValidation } from '@/components/FormField';
+import { v } from '@/lib/validation';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -83,11 +85,23 @@ export default function SuperadminIndex({ empresas }: { empresas: EmpresaTenant[
         admin_password: '',
     });
 
+    const validation = useClientValidation<typeof form.data>({
+        nombre: [v.required('Ingresa la razón social o nombre.'), v.minLength(3)],
+        ruc: [v.dniOrRuc()],
+        limite_clientes: [v.required('Indica el límite de clientes.'), v.integerRange(10, 1000000)],
+        limite_dispositivos: [v.required('Indica el límite de dispositivos.'), v.integerRange(1, 500)],
+        admin_name: [v.required('Ingresa el nombre del administrador.'), v.minLength(3)],
+        admin_email: [v.required('Ingresa el correo del administrador.'), v.email()],
+        admin_password: [v.required('Ingresa la contraseña inicial.'), v.minLength(8)],
+    });
+
     const handleSubmit = (event: FormEvent) => {
         event.preventDefault();
+        if (!validation.validate(form.data)) return;
         form.post('/superadmin/empresas', {
             onSuccess: () => {
                 form.reset('nombre', 'ruc', 'admin_name', 'admin_email', 'admin_password');
+                validation.clear();
                 setOpen(false);
             },
         });
@@ -115,32 +129,41 @@ export default function SuperadminIndex({ empresas }: { empresas: EmpresaTenant[
                                 Crea el tenant aislado con sus cuotas y usuario administrador inicial.
                             </DialogDescription>
                         </DialogHeader>
-                        <form onSubmit={handleSubmit}>
+                        <form onSubmit={handleSubmit} noValidate>
                             <DialogBody>
                                 <div className="space-y-3 rounded-xl border border-zinc-100 bg-zinc-50/60 p-4">
                                     <p className="text-xs font-semibold text-zinc-800">Datos de la empresa</p>
                                     <div className="grid gap-3 sm:grid-cols-2">
-                                        <div className="space-y-1">
-                                            <Label className="text-xs">Razón social / Nombre</Label>
+                                        <FormField
+                                            label="Razón social / Nombre"
+                                            required
+                                            error={validation.getError('nombre', form.errors)}
+                                        >
                                             <Input
-                                                className="bg-white"
+                                                className={`bg-white ${errorRing(validation.getError('nombre', form.errors))}`}
                                                 value={form.data.nombre}
-                                                onChange={(e) => form.setData('nombre', e.target.value)}
-                                                required
+                                                onChange={(e) => {
+                                                    form.setData('nombre', e.target.value);
+                                                    validation.validateField('nombre', e.target.value);
+                                                }}
                                             />
-                                        </div>
-                                        <div className="space-y-1">
-                                            <Label className="text-xs">RUC (opcional)</Label>
+                                        </FormField>
+                                        <FormField
+                                            label="RUC (opcional)"
+                                            error={validation.getError('ruc', form.errors)}
+                                        >
                                             <Input
-                                                className="bg-white"
+                                                className={`bg-white ${errorRing(validation.getError('ruc', form.errors))}`}
                                                 value={form.data.ruc}
-                                                onChange={(e) => form.setData('ruc', e.target.value)}
+                                                onChange={(e) => {
+                                                    form.setData('ruc', e.target.value);
+                                                    validation.validateField('ruc', e.target.value);
+                                                }}
                                             />
-                                        </div>
+                                        </FormField>
                                     </div>
                                     <div className="grid gap-3 sm:grid-cols-3">
-                                        <div className="space-y-1">
-                                            <Label className="text-xs">Plan</Label>
+                                        <FormField label="Plan">
                                             <Select
                                                 value={form.data.plan_saas}
                                                 onValueChange={(v) => form.setData('plan_saas', v)}
@@ -154,57 +177,90 @@ export default function SuperadminIndex({ empresas }: { empresas: EmpresaTenant[
                                                     <SelectItem value="empresarial">Empresarial</SelectItem>
                                                 </SelectContent>
                                             </Select>
-                                        </div>
-                                        <div className="space-y-1">
-                                            <Label className="text-xs">Límite clientes</Label>
+                                        </FormField>
+                                        <FormField
+                                            label="Límite clientes"
+                                            required
+                                            error={validation.getError('limite_clientes', form.errors)}
+                                        >
                                             <Input
                                                 type="number"
-                                                className="bg-white"
+                                                className={`bg-white ${errorRing(validation.getError('limite_clientes', form.errors))}`}
                                                 value={form.data.limite_clientes}
-                                                onChange={(e) => form.setData('limite_clientes', e.target.value)}
-                                                required
+                                                onChange={(e) => {
+                                                    form.setData('limite_clientes', e.target.value);
+                                                    validation.validateField('limite_clientes', e.target.value);
+                                                }}
                                             />
-                                        </div>
-                                        <div className="space-y-1">
-                                            <Label className="text-xs">Límite disp.</Label>
+                                        </FormField>
+                                        <FormField
+                                            label="Límite disp."
+                                            required
+                                            error={validation.getError('limite_dispositivos', form.errors)}
+                                        >
                                             <Input
                                                 type="number"
-                                                className="bg-white"
+                                                className={`bg-white ${errorRing(validation.getError('limite_dispositivos', form.errors))}`}
                                                 value={form.data.limite_dispositivos}
-                                                onChange={(e) => form.setData('limite_dispositivos', e.target.value)}
-                                                required
+                                                onChange={(e) => {
+                                                    form.setData('limite_dispositivos', e.target.value);
+                                                    validation.validateField('limite_dispositivos', e.target.value);
+                                                }}
                                             />
-                                        </div>
+                                        </FormField>
                                     </div>
                                 </div>
                                 <div className="space-y-3 rounded-xl border border-zinc-100 bg-zinc-50/60 p-4">
                                     <p className="text-xs font-semibold text-zinc-800">Administrador inicial</p>
                                     <div className="grid gap-3 sm:grid-cols-2">
-                                        <Input
-                                            className="bg-white"
-                                            placeholder="Nombre completo"
-                                            value={form.data.admin_name}
-                                            onChange={(e) => form.setData('admin_name', e.target.value)}
+                                        <FormField
+                                            label="Nombre completo"
                                             required
-                                        />
-                                        <Input
-                                            type="email"
-                                            className="bg-white"
-                                            placeholder="admin@empresa.pe"
-                                            value={form.data.admin_email}
-                                            onChange={(e) => form.setData('admin_email', e.target.value)}
+                                            error={validation.getError('admin_name', form.errors)}
+                                        >
+                                            <Input
+                                                className={`bg-white ${errorRing(validation.getError('admin_name', form.errors))}`}
+                                                placeholder="Nombre completo"
+                                                value={form.data.admin_name}
+                                                onChange={(e) => {
+                                                    form.setData('admin_name', e.target.value);
+                                                    validation.validateField('admin_name', e.target.value);
+                                                }}
+                                            />
+                                        </FormField>
+                                        <FormField
+                                            label="Correo electrónico"
                                             required
-                                        />
+                                            error={validation.getError('admin_email', form.errors)}
+                                        >
+                                            <Input
+                                                type="email"
+                                                className={`bg-white ${errorRing(validation.getError('admin_email', form.errors))}`}
+                                                placeholder="admin@empresa.pe"
+                                                value={form.data.admin_email}
+                                                onChange={(e) => {
+                                                    form.setData('admin_email', e.target.value);
+                                                    validation.validateField('admin_email', e.target.value);
+                                                }}
+                                            />
+                                        </FormField>
                                     </div>
-                                    <Input
-                                        type="password"
-                                        minLength={8}
-                                        className="bg-white"
-                                        placeholder="Contraseña inicial (mín. 8 caracteres)"
-                                        value={form.data.admin_password}
-                                        onChange={(e) => form.setData('admin_password', e.target.value)}
+                                    <FormField
+                                        label="Contraseña inicial"
                                         required
-                                    />
+                                        error={validation.getError('admin_password', form.errors)}
+                                    >
+                                        <Input
+                                            type="password"
+                                            className={`bg-white ${errorRing(validation.getError('admin_password', form.errors))}`}
+                                            placeholder="Mínimo 8 caracteres"
+                                            value={form.data.admin_password}
+                                            onChange={(e) => {
+                                                form.setData('admin_password', e.target.value);
+                                                validation.validateField('admin_password', e.target.value);
+                                            }}
+                                        />
+                                    </FormField>
                                 </div>
                             </DialogBody>
                             <DialogFooter>

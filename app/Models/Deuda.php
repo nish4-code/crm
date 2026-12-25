@@ -18,6 +18,7 @@ class Deuda extends Model
         'empresa_id',
         'cliente_id',
         'suscripcion_id',
+        'cobrador_id',
         'concepto',
         'monto_cents',
         'monto_pagado_cents',
@@ -76,5 +77,20 @@ class Deuda extends Model
     public function suscripcion(): BelongsTo
     {
         return $this->belongsTo(Suscripcion::class, 'suscripcion_id');
+    }
+
+    public function cobrador(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cobrador_id');
+    }
+
+    public function promesas(): HasMany
+    {
+        return $this->hasMany(PromesaPago::class, 'deuda_id');
+    }
+
+    public function ajustes(): HasMany
+    {
+        return $this->hasMany(DeudaAjuste::class, 'deuda_id');
     }
 }

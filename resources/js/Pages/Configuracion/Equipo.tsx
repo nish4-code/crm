@@ -4,6 +4,8 @@ import { useMemo, useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import { ConfigNavBar } from '@/components/ConfigNavBar';
 import { DataTableShell, TableEmptyRow, getRowNumber, useTableSelection } from '@/components/DataTableShell';
+import { FormField, errorRing, useClientValidation } from '@/components/FormField';
+import { v } from '@/lib/validation';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -98,8 +100,20 @@ export default function EquipoConfig({ usuarios, sucursales, currentUserId }: Eq
         direccion: '',
     });
 
+    const userValidation = useClientValidation<typeof userForm.data>({
+        name: [v.required('Ingresa el nombre completo.'), v.minLength(3)],
+        email: [v.required('Ingresa el correo electrónico.'), v.email()],
+        password: [v.required('Ingresa una contraseña temporal.'), v.minLength(8)],
+    });
+
+    const branchValidation = useClientValidation<typeof branchForm.data>({
+        nombre: [v.required('Ingresa el nombre de la sucursal.'), v.minLength(3)],
+        codigo: [v.required('Ingresa un código identificador.'), v.minLength(2)],
+    });
+
     const handleCreateUser = (event: FormEvent) => {
         event.preventDefault();
+        if (!userValidation.validate(userForm.data)) return;
         router.post(
             '/configuracion/equipo/usuarios',
             {
@@ -109,6 +123,7 @@ export default function EquipoConfig({ usuarios, sucursales, currentUserId }: Eq
             {
                 onSuccess: () => {
                     userForm.reset('name', 'email', 'password');
+                    userValidation.clear();
                     setUserOpen(false);
                 },
             }
@@ -117,9 +132,11 @@ export default function EquipoConfig({ usuarios, sucursales, currentUserId }: Eq
 
     const handleCreateBranch = (event: FormEvent) => {
         event.preventDefault();
+        if (!branchValidation.validate(branchForm.data)) return;
         branchForm.post('/configuracion/equipo/sucursales', {
             onSuccess: () => {
                 branchForm.reset();
+                branchValidation.clear();
                 setBranchOpen(false);
             },
         });
@@ -148,37 +165,50 @@ export default function EquipoConfig({ usuarios, sucursales, currentUserId }: Eq
                                     Organiza tus operadores y puntos de cobro por sede.
                                 </DialogDescription>
                             </DialogHeader>
-                            <form onSubmit={handleCreateBranch}>
+                            <form onSubmit={handleCreateBranch} noValidate>
                                 <DialogBody>
-                                    <div className="space-y-1.5">
-                                        <Label htmlFor="suc-nombre">Nombre</Label>
+                                    <FormField
+                                        label="Nombre"
+                                        htmlFor="suc-nombre"
+                                        required
+                                        error={branchValidation.getError('nombre', branchForm.errors)}
+                                    >
                                         <Input
                                             id="suc-nombre"
                                             placeholder="Sede Lima Norte"
+                                            className={errorRing(branchValidation.getError('nombre', branchForm.errors))}
                                             value={branchForm.data.nombre}
-                                            onChange={(e) => branchForm.setData('nombre', e.target.value)}
-                                            required
+                                            onChange={(e) => {
+                                                branchForm.setData('nombre', e.target.value);
+                                                branchValidation.validateField('nombre', e.target.value);
+                                            }}
                                         />
-                                    </div>
-                                    <div className="space-y-1.5">
-                                        <Label htmlFor="suc-codigo">Código</Label>
+                                    </FormField>
+                                    <FormField
+                                        label="Código"
+                                        htmlFor="suc-codigo"
+                                        required
+                                        error={branchValidation.getError('codigo', branchForm.errors)}
+                                    >
                                         <Input
                                             id="suc-codigo"
                                             placeholder="LIM-01"
+                                            className={errorRing(branchValidation.getError('codigo', branchForm.errors))}
                                             value={branchForm.data.codigo}
-                                            onChange={(e) => branchForm.setData('codigo', e.target.value)}
-                                            required
+                                            onChange={(e) => {
+                                                branchForm.setData('codigo', e.target.value);
+                                                branchValidation.validateField('codigo', e.target.value);
+                                            }}
                                         />
-                                    </div>
-                                    <div className="space-y-1.5">
-                                        <Label htmlFor="suc-dir">Dirección</Label>
+                                    </FormField>
+                                    <FormField label="Dirección" htmlFor="suc-dir" error={branchForm.errors.direccion}>
                                         <Input
                                             id="suc-dir"
                                             placeholder="Av. Túpac Amaru 1240"
                                             value={branchForm.data.direccion}
                                             onChange={(e) => branchForm.setData('direccion', e.target.value)}
                                         />
-                                    </div>
+                                    </FormField>
                                 </DialogBody>
                                 <DialogFooter>
                                     <Button type="button" variant="outline" onClick={() => setBranchOpen(false)}>
@@ -209,42 +239,59 @@ export default function EquipoConfig({ usuarios, sucursales, currentUserId }: Eq
                                     Asigna un rol operativo y sucursal dentro de tu empresa.
                                 </DialogDescription>
                             </DialogHeader>
-                            <form onSubmit={handleCreateUser}>
+                            <form onSubmit={handleCreateUser} noValidate>
                                 <DialogBody>
                                     <div className="space-y-3 rounded-xl border border-zinc-100 bg-zinc-50/60 p-3.5">
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="usr-name">Nombre completo</Label>
+                                        <FormField
+                                            label="Nombre completo"
+                                            htmlFor="usr-name"
+                                            required
+                                            error={userValidation.getError('name', userForm.errors)}
+                                        >
                                             <Input
                                                 id="usr-name"
-                                                className="bg-white"
+                                                className={`bg-white ${errorRing(userValidation.getError('name', userForm.errors))}`}
                                                 value={userForm.data.name}
-                                                onChange={(e) => userForm.setData('name', e.target.value)}
-                                                required
+                                                onChange={(e) => {
+                                                    userForm.setData('name', e.target.value);
+                                                    userValidation.validateField('name', e.target.value);
+                                                }}
                                             />
-                                        </div>
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="usr-email">Correo electrónico</Label>
+                                        </FormField>
+                                        <FormField
+                                            label="Correo electrónico"
+                                            htmlFor="usr-email"
+                                            required
+                                            error={userValidation.getError('email', userForm.errors)}
+                                        >
                                             <Input
                                                 id="usr-email"
                                                 type="email"
-                                                className="bg-white"
+                                                className={`bg-white ${errorRing(userValidation.getError('email', userForm.errors))}`}
                                                 value={userForm.data.email}
-                                                onChange={(e) => userForm.setData('email', e.target.value)}
-                                                required
+                                                onChange={(e) => {
+                                                    userForm.setData('email', e.target.value);
+                                                    userValidation.validateField('email', e.target.value);
+                                                }}
                                             />
-                                        </div>
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="usr-pass">Contraseña temporal</Label>
+                                        </FormField>
+                                        <FormField
+                                            label="Contraseña temporal"
+                                            htmlFor="usr-pass"
+                                            required
+                                            error={userValidation.getError('password', userForm.errors)}
+                                        >
                                             <Input
                                                 id="usr-pass"
                                                 type="password"
-                                                minLength={8}
-                                                className="bg-white"
+                                                className={`bg-white ${errorRing(userValidation.getError('password', userForm.errors))}`}
                                                 value={userForm.data.password}
-                                                onChange={(e) => userForm.setData('password', e.target.value)}
-                                                required
+                                                onChange={(e) => {
+                                                    userForm.setData('password', e.target.value);
+                                                    userValidation.validateField('password', e.target.value);
+                                                }}
                                             />
-                                        </div>
+                                        </FormField>
                                     </div>
                                     <div className="grid gap-3 sm:grid-cols-2">
                                         <div className="space-y-1.5">

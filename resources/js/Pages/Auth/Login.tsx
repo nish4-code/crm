@@ -1,10 +1,13 @@
 import { Head, useForm } from '@inertiajs/react';
 import { CheckCircle2, Eye, EyeOff, Lock, ShieldCheck, Wallet, Zap } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { FormField, errorRing, useClientValidation } from '@/components/FormField';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { cn } from '@/lib/utils';
+import { v } from '@/lib/validation';
 
 export default function Login() {
     const [showPassword, setShowPassword] = useState(false);
@@ -15,8 +18,14 @@ export default function Login() {
         remember: true,
     });
 
+    const validation = useClientValidation<typeof data>({
+        email: [v.required('Ingresa tu correo electrónico.'), v.email()],
+        password: [v.required('Ingresa tu contraseña.'), v.minLength(6)],
+    });
+
     const handleSubmit = (event: FormEvent) => {
         event.preventDefault();
+        if (!validation.validate(data)) return;
         post('/login');
     };
 
@@ -104,47 +113,53 @@ export default function Login() {
                         </p>
                     </div>
 
-                    <form onSubmit={handleSubmit} className="space-y-5">
-                        <div className="space-y-1.5">
-                            <Label htmlFor="email">Correo electrónico</Label>
+                    <form onSubmit={handleSubmit} noValidate className="space-y-5">
+                        <FormField
+                            label="Correo electrónico"
+                            htmlFor="email"
+                            required
+                            error={validation.getError('email', errors)}
+                        >
                             <Input
                                 id="email"
                                 type="email"
                                 value={data.email}
-                                onChange={(e) => setData('email', e.target.value)}
-                                className="h-10"
-                                required
+                                onChange={(e) => {
+                                    setData('email', e.target.value);
+                                    validation.validateField('email', e.target.value);
+                                }}
+                                className={cn('h-10', errorRing(validation.getError('email', errors)))}
                                 autoFocus
                             />
-                            {errors.email && (
-                                <p className="text-xs font-medium text-red-600">{errors.email}</p>
-                            )}
-                        </div>
+                        </FormField>
 
-                        <div className="space-y-1.5">
-                            <Label htmlFor="password">Contraseña</Label>
+                        <FormField
+                            label="Contraseña"
+                            htmlFor="password"
+                            required
+                            error={validation.getError('password', errors)}
+                        >
                             <div className="relative">
                                 <Input
                                     id="password"
                                     type={showPassword ? 'text' : 'password'}
                                     value={data.password}
-                                    onChange={(e) => setData('password', e.target.value)}
-                                    className="h-10 pr-10"
-                                    required
+                                    onChange={(e) => {
+                                        setData('password', e.target.value);
+                                        validation.validateField('password', e.target.value);
+                                    }}
+                                    className={cn('h-10 pr-10', errorRing(validation.getError('password', errors)))}
                                 />
                                 <button
                                     type="button"
                                     onClick={() => setShowPassword((prev) => !prev)}
-                                    className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-700 cursor-pointer"
+                                    className="absolute inset-y-0 right-0 flex items-center px-3 text-zinc-400 hover:text-zinc-700 cursor-pointer"
                                     aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                                 >
                                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                                 </button>
                             </div>
-                            {errors.password && (
-                                <p className="text-xs font-medium text-red-600">{errors.password}</p>
-                            )}
-                        </div>
+                        </FormField>
 
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2">

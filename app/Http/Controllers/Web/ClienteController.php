@@ -8,7 +8,9 @@ use App\Http\Requests\Web\StoreClienteRequest;
 use App\Models\Cliente;
 use App\Models\ClienteAlias;
 use App\Models\Deuda;
+use App\Models\GestionCobranza;
 use App\Models\NotificacionCobranza;
+use App\Models\TicketSoporte;
 use App\Services\Imports\ExcelImportService;
 use App\Services\Reconciliation\AliasNormalizer;
 use Carbon\CarbonImmutable;
@@ -42,6 +44,9 @@ class ClienteController extends Controller
             ])
             ->withCount([
                 'deudas as pendientes_count' => fn ($query) => $query->whereIn('estado', $openStates),
+                'deudas as vencidas_count' => fn ($query) => $query
+                    ->whereIn('estado', $openStates)
+                    ->whereDate('vencimiento', '<', now('America/Lima')->toDateString()),
                 'deudas as pagadas_count' => fn ($query) => $query->where('estado', $paidState),
                 'suscripciones as suscripciones_activas_count' => fn ($query) => $query->where('estado', 'activa'),
             ])
@@ -85,6 +90,10 @@ class ClienteController extends Controller
                     'origen' => $alias->origen,
                 ])->values(),
                 'pendientes_count' => (int) ($cliente->pendientes_count ?? 0),
+                'vencidas_count' => (int) ($cliente->vencidas_count ?? 0),
+                'scoring' => (int) ($cliente->vencidas_count ?? 0) >= 2
+                    ? 'riesgo_alto'
+                    : ((int) ($cliente->vencidas_count ?? 0) === 1 ? 'regular' : 'puntual'),
                 'pendientes_cents' => (int) ($cliente->pendientes_cents ?? 0),
                 'pagadas_count' => (int) ($cliente->pagadas_count ?? 0),
                 'pagadas_cents' => (int) ($cliente->pagadas_cents ?? 0),
@@ -146,6 +155,37 @@ class ClienteController extends Controller
         $deudasVencidas = $deudasAbiertas->filter(fn (Deuda $d): bool => $d->vencimiento->format('Y-m-d') < $today);
         $deudasPagadas = $cliente->deudas->filter(fn (Deuda $d): bool => $d->estado === DeudaEstado::Pagada);
 
+        $gestiones = GestionCobranza::query()
+            ->with('usuario:id,name')
+            ->where('cliente_id', $cliente->id)
+            ->orderByDesc('created_at')
+            ->limit(25)
+            ->get()
+            ->map(fn (GestionCobranza $g): array => [
+                'id' => $g->id,
+                'canal' => $g->canal,
+                'resultado' => $g->resultado,
+                'resumen' => $g->resumen,
+                'proximo_contacto_at' => $g->proximo_contacto_at?->format('Y-m-d'),
+                'usuario' => $g->usuario?->name ?? 'Sistema',
+                'created_at' => $g->created_at?->setTimezone('America/Lima')->format('d/m/Y H:i'),
+            ]);
+
+        $tickets = TicketSoporte::query()
+            ->with('asignado:id,name')
+            ->where('cliente_id', $cliente->id)
+            ->orderByDesc('created_at')
+            ->limit(15)
+            ->get()
+            ->map(fn (TicketSoporte $t): array => [
+                'id' => $t->id,
+                'asunto' => $t->asunto,
+                'prioridad' => $t->prioridad,
+                'estado' => $t->estado,
+                'asignado' => $t->asignado?->name ?? 'Sin asignar',
+                'created_at' => $t->created_at?->setTimezone('America/Lima')->format('d/m/Y H:i'),
+            ]);
+
         return Inertia::render('Clientes/Show', [
             'cliente' => [
                 'id' => $cliente->id,
@@ -155,6 +195,7 @@ class ClienteController extends Controller
                 'notas' => $cliente->notas,
                 'activo' => $cliente->activo,
                 'saldo_favor_cents' => (int) ($cliente->saldo_favor_cents ?? 0),
+                'scoring' => $deudasVencidas->count() >= 2 ? 'riesgo_alto' : ($deudasVencidas->count() === 1 ? 'regular' : 'puntual'),
                 'portal_url' => $cliente->portal_token ? $portalBase.'/portal/'.$cliente->portal_token : null,
                 'aliases' => $cliente->aliases->map(fn (ClienteAlias $a): array => [
                     'id' => $a->id,
@@ -188,6 +229,8 @@ class ClienteController extends Controller
                 'proximo_vencimiento' => $sub->proximo_vencimiento->format('Y-m-d'),
             ])->values(),
             'notificaciones' => $notificaciones,
+            'gestiones' => $gestiones,
+            'tickets' => $tickets,
         ]);
     }
 

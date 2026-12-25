@@ -15,6 +15,8 @@ import { toast } from 'sonner';
 import AppLayout from '@/Layouts/AppLayout';
 import { DataTableShell, TableEmptyRow, getRowNumber, useTableSelection } from '@/components/DataTableShell';
 import { FileDropzone } from '@/components/FileDropzone';
+import { FieldError, FormField, errorRing, useClientValidation } from '@/components/FormField';
+import { v } from '@/lib/validation';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -80,6 +82,8 @@ interface ClienteItem {
     suscripciones_activas_count: number;
     aliases: AliasItem[];
     pendientes_count: number;
+    vencidas_count?: number;
+    scoring?: 'puntual' | 'regular' | 'riesgo_alto';
     pendientes_cents: number;
     pagadas_count: number;
     pagadas_cents: number;
@@ -115,6 +119,16 @@ export default function ClientesIndex({ clientes, filters }: ClientesProps) {
         archivo: null,
     });
 
+    const createValidation = useClientValidation<typeof createForm.data>({
+        nombre_completo: [v.required('Ingresa el nombre completo del cliente.'), v.minLength(3)],
+        documento: [v.dniOrRuc()],
+        telefono: [v.phone()],
+    });
+
+    const importValidation = useClientValidation<typeof importForm.data>({
+        archivo: [v.required('Selecciona un archivo Excel o CSV para importar.')],
+    });
+
     useEffect(() => {
         const timer = setTimeout(() => {
             if (search !== filters.q) {
@@ -132,9 +146,11 @@ export default function ClientesIndex({ clientes, filters }: ClientesProps) {
 
     const handleCreate = (event: FormEvent) => {
         event.preventDefault();
+        if (!createValidation.validate(createForm.data)) return;
         createForm.post('/clientes', {
             onSuccess: () => {
                 createForm.reset();
+                createValidation.clear();
                 setCreateOpen(false);
             },
         });
@@ -142,10 +158,12 @@ export default function ClientesIndex({ clientes, filters }: ClientesProps) {
 
     const handleImport = (event: FormEvent) => {
         event.preventDefault();
+        if (!importValidation.validate(importForm.data)) return;
         importForm.post('/clientes/importar', {
             forceFormData: true,
             onSuccess: () => {
                 importForm.reset();
+                importValidation.clear();
                 setImportOpen(false);
             },
         });
@@ -174,7 +192,7 @@ export default function ClientesIndex({ clientes, filters }: ClientesProps) {
                                     Carga tus clientes y sus alias en un solo paso usando archivos .xlsx o .csv.
                                 </DialogDescription>
                             </DialogHeader>
-                            <form onSubmit={handleImport}>
+                            <form onSubmit={handleImport} noValidate>
                                 <DialogBody>
                                     <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3.5 text-xs">
                                         <div>
@@ -190,22 +208,27 @@ export default function ClientesIndex({ clientes, filters }: ClientesProps) {
                                             </a>
                                         </Button>
                                     </div>
-                                    <div className="space-y-1.5">
-                                        <Label htmlFor="archivo-clientes" className="text-xs font-medium text-zinc-700">
-                                            Paso 2: Sube tu archivo
-                                        </Label>
+                                    <FormField
+                                        label="Paso 2: Sube tu archivo"
+                                        htmlFor="archivo-clientes"
+                                        required
+                                        error={importValidation.getError('archivo', importForm.errors)}
+                                    >
                                         <FileDropzone
                                             id="archivo-clientes"
                                             file={importForm.data.archivo}
-                                            onChange={(file) => importForm.setData('archivo', file)}
+                                            onChange={(file) => {
+                                                importForm.setData('archivo', file);
+                                                importValidation.validateField('archivo', file);
+                                            }}
                                         />
-                                    </div>
+                                    </FormField>
                                 </DialogBody>
                                 <DialogFooter hint="Soporta .xlsx, .xls y .csv">
                                     <Button type="button" variant="outline" onClick={() => setImportOpen(false)}>
                                         Cancelar
                                     </Button>
-                                    <Button type="submit" variant="accent" disabled={importForm.processing || !importForm.data.archivo}>
+                                    <Button type="submit" variant="accent" disabled={importForm.processing}>
                                         <Upload className="h-4 w-4" />
                                         {importForm.processing ? 'Importando...' : 'Importar clientes'}
                                     </Button>
@@ -231,40 +254,64 @@ export default function ClientesIndex({ clientes, filters }: ClientesProps) {
                                     Registra un cliente para gestionar sus deudas, suscripciones y portal.
                                 </DialogDescription>
                             </DialogHeader>
-                            <form onSubmit={handleCreate}>
+                            <form onSubmit={handleCreate} noValidate>
                                 <DialogBody>
-                                    <div className="space-y-1.5">
-                                        <Label htmlFor="create-nombre">Nombre completo</Label>
+                                    <FormField
+                                        label="Nombre completo"
+                                        htmlFor="create-nombre"
+                                        required
+                                        error={createValidation.getError('nombre_completo', createForm.errors)}
+                                    >
                                         <Input
                                             id="create-nombre"
                                             placeholder="Ej. María Fernanda Torres"
+                                            className={errorRing(createValidation.getError('nombre_completo', createForm.errors))}
                                             value={createForm.data.nombre_completo}
-                                            onChange={(e) => createForm.setData('nombre_completo', e.target.value)}
-                                            required
+                                            onChange={(e) => {
+                                                createForm.setData('nombre_completo', e.target.value);
+                                                createValidation.validateField('nombre_completo', e.target.value);
+                                            }}
                                         />
-                                    </div>
+                                    </FormField>
                                     <div className="grid gap-4 sm:grid-cols-2">
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="create-doc">DNI o RUC</Label>
+                                        <FormField
+                                            label="DNI o RUC"
+                                            htmlFor="create-doc"
+                                            error={createValidation.getError('documento', createForm.errors)}
+                                        >
                                             <Input
                                                 id="create-doc"
                                                 placeholder="72114589"
+                                                className={errorRing(createValidation.getError('documento', createForm.errors))}
                                                 value={createForm.data.documento}
-                                                onChange={(e) => createForm.setData('documento', e.target.value)}
+                                                onChange={(e) => {
+                                                    createForm.setData('documento', e.target.value);
+                                                    createValidation.validateField('documento', e.target.value);
+                                                }}
                                             />
-                                        </div>
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="create-tel">Teléfono</Label>
+                                        </FormField>
+                                        <FormField
+                                            label="Teléfono"
+                                            htmlFor="create-tel"
+                                            error={createValidation.getError('telefono', createForm.errors)}
+                                        >
                                             <Input
                                                 id="create-tel"
                                                 placeholder="987654321"
+                                                className={errorRing(createValidation.getError('telefono', createForm.errors))}
                                                 value={createForm.data.telefono}
-                                                onChange={(e) => createForm.setData('telefono', e.target.value)}
+                                                onChange={(e) => {
+                                                    createForm.setData('telefono', e.target.value);
+                                                    createValidation.validateField('telefono', e.target.value);
+                                                }}
                                             />
-                                        </div>
+                                        </FormField>
                                     </div>
-                                    <div className="space-y-1.5">
-                                        <Label htmlFor="create-notas">Notas internas</Label>
+                                    <FormField
+                                        label="Notas internas"
+                                        htmlFor="create-notas"
+                                        error={createForm.errors.notas}
+                                    >
                                         <Textarea
                                             id="create-notas"
                                             rows={3}
@@ -272,7 +319,8 @@ export default function ClientesIndex({ clientes, filters }: ClientesProps) {
                                             value={createForm.data.notas}
                                             onChange={(e) => createForm.setData('notas', e.target.value)}
                                         />
-                                    </div>
+                                    </FormField>
+                                    <FieldError message={undefined} />
                                 </DialogBody>
                                 <DialogFooter>
                                     <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
@@ -363,6 +411,13 @@ export default function ClientesIndex({ clientes, filters }: ClientesProps) {
                                                 >
                                                     {cliente.nombre_completo}
                                                 </Link>
+                                                {cliente.scoring === 'riesgo_alto' ? (
+                                                    <Badge variant="destructive">Riesgo alto</Badge>
+                                                ) : cliente.scoring === 'regular' ? (
+                                                    <Badge variant="warning">Regular</Badge>
+                                                ) : (
+                                                    <Badge variant="success">Puntual</Badge>
+                                                )}
                                                 {!cliente.activo && <Badge variant="outline">Inactivo</Badge>}
                                             </div>
                                             <p className="text-xs text-zinc-500 tabular-nums">

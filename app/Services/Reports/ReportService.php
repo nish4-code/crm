@@ -94,6 +94,87 @@ final class ReportService
             'pagos' => $pagosPaginator,
             'deudas' => $deudasPaginator,
             'cierreDiario' => $this->buildCierreDiario($fin->format('Y-m-d')),
+            'aging' => $this->buildAgingReport(),
+            'forecast30d' => $this->buildCashflowForecast30d(),
+        ];
+    }
+
+    public function buildAgingReport(): array
+    {
+        $today = CarbonImmutable::now('America/Lima')->startOfDay();
+        $openStates = [DeudaEstado::Pendiente->value, DeudaEstado::ParcialmentePagada->value, DeudaEstado::EnVerificacion->value];
+
+        $buckets = [
+            'al_dia' => ['key' => 'al_dia', 'label' => 'Al día', 'count' => 0, 'total_cents' => 0],
+            'd1_30' => ['key' => 'd1_30', 'label' => '1 a 30 días', 'count' => 0, 'total_cents' => 0],
+            'd31_60' => ['key' => 'd31_60', 'label' => '31 a 60 días', 'count' => 0, 'total_cents' => 0],
+            'd61_90' => ['key' => 'd61_90', 'label' => '61 a 90 días', 'count' => 0, 'total_cents' => 0],
+            'd90_mas' => ['key' => 'd90_mas', 'label' => 'Más de 90 días', 'count' => 0, 'total_cents' => 0],
+        ];
+
+        $deudas = Deuda::query()
+            ->whereIn('estado', $openStates)
+            ->get(['vencimiento', 'monto_cents', 'saldo_pendiente_cents']);
+
+        foreach ($deudas as $deuda) {
+            $saldo = $deuda->saldo_pendiente_cents > 0 ? $deuda->saldo_pendiente_cents : $deuda->monto_cents;
+            $dias = $deuda->vencimiento->lt($today) ? (int) $deuda->vencimiento->diffInDays($today) : 0;
+
+            $key = match (true) {
+                $dias === 0 => 'al_dia',
+                $dias <= 30 => 'd1_30',
+                $dias <= 60 => 'd31_60',
+                $dias <= 90 => 'd61_90',
+                default => 'd90_mas',
+            };
+
+            $buckets[$key]['count']++;
+            $buckets[$key]['total_cents'] += $saldo;
+        }
+
+        $totalCents = array_sum(array_column($buckets, 'total_cents'));
+
+        return [
+            'total_cents' => (int) $totalCents,
+            'tramos' => array_values($buckets),
+        ];
+    }
+
+    public function buildCashflowForecast30d(): array
+    {
+        $today = CarbonImmutable::now('America/Lima')->startOfDay();
+        $horizon = $today->addDays(30);
+        $openStates = [DeudaEstado::Pendiente->value, DeudaEstado::ParcialmentePagada->value];
+
+        $cuotasCents = (int) Deuda::query()
+            ->whereIn('estado', $openStates)
+            ->whereBetween('vencimiento', [$today->toDateString(), $horizon->toDateString()])
+            ->sum('saldo_pendiente_cents');
+
+        $cuotasCount = Deuda::query()
+            ->whereIn('estado', $openStates)
+            ->whereBetween('vencimiento', [$today->toDateString(), $horizon->toDateString()])
+            ->count();
+
+        $suscripciones = \App\Models\Suscripcion::query()
+            ->with('plan:id,monto_cents')
+            ->where('estado', 'activa')
+            ->whereBetween('proximo_vencimiento', [$today->toDateString(), $horizon->toDateString()])
+            ->get();
+
+        $recurrenteCents = 0;
+        foreach ($suscripciones as $sub) {
+            $recurrenteCents += (int) ($sub->monto_personalizado_cents ?? $sub->plan?->monto_cents ?? 0);
+        }
+
+        return [
+            'desde' => $today->format('Y-m-d'),
+            'hasta' => $horizon->format('Y-m-d'),
+            'cuotas_proximas_cents' => $cuotasCents,
+            'cuotas_proximas_count' => $cuotasCount,
+            'suscripciones_proximas_cents' => $recurrenteCents,
+            'suscripciones_proximas_count' => $suscripciones->count(),
+            'total_proyectado_cents' => $cuotasCents + $recurrenteCents,
         ];
     }
 

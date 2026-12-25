@@ -5,21 +5,26 @@ use App\Http\Controllers\Web\AuthController;
 use App\Http\Controllers\Web\CajaController;
 use App\Http\Controllers\Web\ClienteController;
 use App\Http\Controllers\Web\CobranzaController;
+use App\Http\Controllers\Web\CrmSoporteController;
 use App\Http\Controllers\Web\CuentaDispositivoController;
 use App\Http\Controllers\Web\DashboardController;
+use App\Http\Controllers\Web\DeudaAjusteController;
 use App\Http\Controllers\Web\DeudaController;
 use App\Http\Controllers\Web\EquipoController;
 use App\Http\Controllers\Web\IntegracionController;
 use App\Http\Controllers\Web\NotificacionFeedController;
 use App\Http\Controllers\Web\PerfilController;
 use App\Http\Controllers\Web\PortalClienteController;
+use App\Http\Controllers\Web\PromesaPagoController;
 use App\Http\Controllers\Web\ReciboController;
+use App\Http\Controllers\Web\ReglaCobranzaController;
 use App\Http\Controllers\Web\ReporteController;
 use App\Http\Controllers\Web\RevisionController;
 use App\Http\Controllers\Web\SearchController;
 use App\Http\Controllers\Web\SistemaController;
 use App\Http\Controllers\Web\SuperadminController;
 use App\Http\Controllers\Web\SuscripcionController;
+use App\Http\Controllers\Web\VoucherPortalController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => redirect()->route('dashboard'));
@@ -54,6 +59,9 @@ Route::middleware(['auth', 'empresa.context'])->group(function (): void {
     Route::post('/revision/{pago}/ignorar', [RevisionController::class, 'ignorar'])->name('revision.ignorar');
     Route::post('/revision/{pago}/deshacer', [RevisionController::class, 'deshacer'])->name('revision.deshacer');
     Route::post('/revision/importar-extracto', [RevisionController::class, 'importarExtracto'])->name('revision.importar_extracto');
+    Route::get('/revision/vouchers', [VoucherPortalController::class, 'index'])->name('revision.vouchers');
+    Route::post('/revision/vouchers/{voucher}/aprobar', [VoucherPortalController::class, 'aprobar'])->name('revision.vouchers.aprobar');
+    Route::post('/revision/vouchers/{voucher}/rechazar', [VoucherPortalController::class, 'rechazar'])->name('revision.vouchers.rechazar');
 
     Route::get('/clientes', [ClienteController::class, 'index'])->name('clientes.index');
     Route::post('/clientes', [ClienteController::class, 'store'])->name('clientes.store');
@@ -64,6 +72,7 @@ Route::middleware(['auth', 'empresa.context'])->group(function (): void {
     Route::patch('/clientes/{cliente}/toggle', [ClienteController::class, 'toggle'])->name('clientes.toggle');
     Route::post('/clientes/{cliente}/aliases', [ClienteController::class, 'storeAlias'])->name('clientes.aliases.store');
     Route::delete('/clientes/{cliente}/aliases/{alias}', [ClienteController::class, 'destroyAlias'])->name('clientes.aliases.destroy');
+    Route::post('/clientes/{cliente}/gestiones', [CrmSoporteController::class, 'storeGestion'])->name('clientes.gestiones.store');
 
     Route::get('/deudas', [DeudaController::class, 'index'])->name('deudas.index');
     Route::post('/deudas', [DeudaController::class, 'store'])->name('deudas.store');
@@ -74,11 +83,16 @@ Route::middleware(['auth', 'empresa.context'])->group(function (): void {
     Route::put('/deudas/{deuda}', [DeudaController::class, 'update'])->name('deudas.update');
     Route::post('/deudas/{deuda}/pagar-manual', [DeudaController::class, 'pagarManual'])->name('deudas.pagar_manual');
     Route::patch('/deudas/{deuda}/anular', [DeudaController::class, 'anular'])->name('deudas.anular');
+    Route::post('/deudas/{deuda}/ajustes', [DeudaAjusteController::class, 'store'])->name('deudas.ajustes.store');
+    Route::post('/deudas/{deuda}/fraccionar', [PromesaPagoController::class, 'fraccionar'])->name('deudas.fraccionar');
+    Route::patch('/deudas/{deuda}/cobrador', [CobranzaController::class, 'asignarCobrador'])->name('deudas.cobrador');
     Route::get('/deudas/{deuda}/recibo', [ReciboController::class, 'show'])->name('deudas.recibo');
 
     Route::get('/caja', [CajaController::class, 'index'])->name('caja.index');
     Route::post('/caja/abrir', [CajaController::class, 'abrir'])->name('caja.abrir');
     Route::post('/caja/{turno}/cerrar', [CajaController::class, 'cerrar'])->name('caja.cerrar');
+    Route::post('/caja/movimientos', [CajaController::class, 'storeMovimiento'])->name('caja.movimientos.store');
+    Route::delete('/caja/movimientos/{movimiento}', [CajaController::class, 'destroyMovimiento'])->name('caja.movimientos.destroy');
 
     Route::get('/suscripciones', [SuscripcionController::class, 'index'])->name('suscripciones.index');
     Route::post('/suscripciones/planes', [SuscripcionController::class, 'storePlan'])->name('suscripciones.planes.store');
@@ -90,6 +104,18 @@ Route::middleware(['auth', 'empresa.context'])->group(function (): void {
     Route::get('/cobranza', [CobranzaController::class, 'index'])->name('cobranza.index');
     Route::post('/cobranza/plantillas', [CobranzaController::class, 'storePlantilla'])->name('cobranza.plantillas.store');
     Route::post('/cobranza/deudas/{deuda}/recordatorio', [CobranzaController::class, 'enviarRecordatorio'])->name('cobranza.recordatorio');
+    Route::post('/cobranza/reglas', [ReglaCobranzaController::class, 'store'])->name('cobranza.reglas.store');
+    Route::patch('/cobranza/reglas/{regla}/toggle', [ReglaCobranzaController::class, 'toggle'])->name('cobranza.reglas.toggle');
+    Route::delete('/cobranza/reglas/{regla}', [ReglaCobranzaController::class, 'destroy'])->name('cobranza.reglas.destroy');
+    Route::post('/cobranza/reglas/ejecutar', [ReglaCobranzaController::class, 'ejecutarAhora'])->name('cobranza.reglas.ejecutar');
+
+    Route::get('/promesas', [PromesaPagoController::class, 'index'])->name('promesas.index');
+    Route::post('/promesas', [PromesaPagoController::class, 'store'])->name('promesas.store');
+    Route::patch('/promesas/{promesa}/estado', [PromesaPagoController::class, 'updateEstado'])->name('promesas.estado');
+
+    Route::get('/tickets', [CrmSoporteController::class, 'indexTickets'])->name('tickets.index');
+    Route::post('/tickets', [CrmSoporteController::class, 'storeTicket'])->name('tickets.store');
+    Route::patch('/tickets/{ticket}/estado', [CrmSoporteController::class, 'updateTicketEstado'])->name('tickets.estado');
 
     Route::get('/reportes', [ReporteController::class, 'index'])->name('reportes.index');
     Route::get('/reportes/exportar/cobranzas', [ReporteController::class, 'exportCobranzas'])->name('reportes.export.cobranzas');

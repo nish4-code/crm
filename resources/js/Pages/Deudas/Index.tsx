@@ -18,6 +18,8 @@ import AppLayout from '@/Layouts/AppLayout';
 import { CarteraNavBar } from '@/components/CarteraNavBar';
 import { DataTableShell, TableEmptyRow, getRowNumber } from '@/components/DataTableShell';
 import { FileDropzone } from '@/components/FileDropzone';
+import { FormField, errorRing, useClientValidation } from '@/components/FormField';
+import { v } from '@/lib/validation';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -51,7 +53,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import { cn, formatFechaCorta, formatSoles } from '@/lib/utils';
+import { cn, formatFechaCorta, formatSoles, todayLimaIso } from '@/lib/utils';
 import type { PaginatedData, SharedProps } from '@/types';
 
 interface DeudaItem {
@@ -131,12 +133,23 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
         cliente_id: clientes[0] ? String(clientes[0].id) : '',
         concepto: '',
         monto_soles: '',
-        vencimiento: new Date().toISOString().slice(0, 10),
+        vencimiento: todayLimaIso(),
     });
 
     const importForm = useForm<{ archivo: File | null; crear_clientes_faltantes: boolean }>({
         archivo: null,
         crear_clientes_faltantes: true,
+    });
+
+    const deudaValidation = useClientValidation<typeof form.data>({
+        cliente_id: [v.required('Selecciona un cliente.')],
+        concepto: [v.required('Ingresa el concepto de la deuda.'), v.minLength(3)],
+        monto_soles: [v.required('Ingresa el monto en soles.'), v.money()],
+        vencimiento: [v.required('Selecciona la fecha de vencimiento.'), v.date()],
+    });
+
+    const importValidation = useClientValidation<typeof importForm.data>({
+        archivo: [v.required('Selecciona un archivo Excel o CSV para importar.')],
     });
 
     useEffect(() => {
@@ -212,9 +225,11 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
 
     const handleSubmit = (event: FormEvent) => {
         event.preventDefault();
+        if (!deudaValidation.validate(form.data)) return;
         form.post('/deudas', {
             onSuccess: () => {
                 form.reset('concepto', 'monto_soles');
+                deudaValidation.clear();
                 setOpen(false);
             },
         });
@@ -222,10 +237,12 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
 
     const handleImport = (event: FormEvent) => {
         event.preventDefault();
+        if (!importValidation.validate(importForm.data)) return;
         importForm.post('/deudas/importar', {
             forceFormData: true,
             onSuccess: () => {
                 importForm.reset('archivo');
+                importValidation.clear();
                 setImportOpen(false);
             },
         });
@@ -256,7 +273,7 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                                     Carga cuotas masivamente con conversión exacta a céntimos enteros.
                                 </DialogDescription>
                             </DialogHeader>
-                            <form onSubmit={handleImport}>
+                            <form onSubmit={handleImport} noValidate>
                                 <DialogBody>
                                     <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3.5 text-xs">
                                         <div>
@@ -273,16 +290,21 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                                         </Button>
                                     </div>
 
-                                    <div className="space-y-1.5">
-                                        <Label htmlFor="archivo-deudas" className="text-xs font-medium text-zinc-700">
-                                            Paso 2: Sube tu archivo
-                                        </Label>
+                                    <FormField
+                                        label="Paso 2: Sube tu archivo"
+                                        htmlFor="archivo-deudas"
+                                        required
+                                        error={importValidation.getError('archivo', importForm.errors)}
+                                    >
                                         <FileDropzone
                                             id="archivo-deudas"
                                             file={importForm.data.archivo}
-                                            onChange={(file) => importForm.setData('archivo', file)}
+                                            onChange={(file) => {
+                                                importForm.setData('archivo', file);
+                                                importValidation.validateField('archivo', file);
+                                            }}
                                         />
-                                    </div>
+                                    </FormField>
 
                                     <div className="flex items-center gap-2.5 rounded-xl border border-zinc-100 bg-zinc-50/60 px-3.5 py-2.5">
                                         <Checkbox
@@ -301,7 +323,7 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                                     <Button type="button" variant="outline" onClick={() => setImportOpen(false)}>
                                         Cancelar
                                     </Button>
-                                    <Button type="submit" variant="accent" disabled={importForm.processing || !importForm.data.archivo}>
+                                    <Button type="submit" variant="accent" disabled={importForm.processing}>
                                         <Upload className="h-4 w-4" />
                                         {importForm.processing ? 'Importando...' : 'Importar deudas'}
                                     </Button>
@@ -327,10 +349,13 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                                     El monto en soles se almacena con precisión exacta en céntimos.
                                 </DialogDescription>
                             </DialogHeader>
-                            <form onSubmit={handleSubmit}>
+                            <form onSubmit={handleSubmit} noValidate>
                                 <DialogBody>
-                                    <div className="space-y-1.5">
-                                        <Label>Cliente</Label>
+                                    <FormField
+                                        label="Cliente"
+                                        required
+                                        error={deudaValidation.getError('cliente_id', form.errors)}
+                                    >
                                         <Popover open={clientePopoverOpen} onOpenChange={setClientePopoverOpen}>
                                             <PopoverTrigger asChild>
                                                 <Button
@@ -338,7 +363,10 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                                                     variant="outline"
                                                     role="combobox"
                                                     aria-expanded={clientePopoverOpen}
-                                                    className="h-10 w-full justify-between font-normal"
+                                                    className={cn(
+                                                        'h-10 w-full justify-between font-normal',
+                                                        errorRing(deudaValidation.getError('cliente_id', form.errors))
+                                                    )}
                                                 >
                                                     <span className="truncate">
                                                         {selectedCliente
@@ -365,6 +393,7 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                                                                     onSelect={() => {
                                                                         setSelectedCliente(cliente);
                                                                         form.setData('cliente_id', String(cliente.id));
+                                                                        deudaValidation.validateField('cliente_id', String(cliente.id));
                                                                         setClientePopoverOpen(false);
                                                                     }}
                                                                 >
@@ -393,41 +422,62 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                                                 </Command>
                                             </PopoverContent>
                                         </Popover>
-                                    </div>
+                                    </FormField>
 
-                                    <div className="space-y-1.5">
-                                        <Label htmlFor="concepto">Concepto</Label>
+                                    <FormField
+                                        label="Concepto"
+                                        htmlFor="concepto"
+                                        required
+                                        error={deudaValidation.getError('concepto', form.errors)}
+                                    >
                                         <Input
                                             id="concepto"
                                             placeholder="Ej. Mensualidad enero 2027"
+                                            className={errorRing(deudaValidation.getError('concepto', form.errors))}
                                             value={form.data.concepto}
-                                            onChange={(e) => form.setData('concepto', e.target.value)}
-                                            required
+                                            onChange={(e) => {
+                                                form.setData('concepto', e.target.value);
+                                                deudaValidation.validateField('concepto', e.target.value);
+                                            }}
                                         />
-                                    </div>
+                                    </FormField>
 
                                     <div className="grid gap-4 sm:grid-cols-2">
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="monto_soles">Monto (S/)</Label>
+                                        <FormField
+                                            label="Monto (S/)"
+                                            htmlFor="monto_soles"
+                                            required
+                                            error={deudaValidation.getError('monto_soles', form.errors)}
+                                        >
                                             <Input
                                                 id="monto_soles"
                                                 placeholder="70.00"
                                                 inputMode="decimal"
+                                                className={errorRing(deudaValidation.getError('monto_soles', form.errors))}
                                                 value={form.data.monto_soles}
-                                                onChange={(e) => form.setData('monto_soles', e.target.value)}
-                                                required
+                                                onChange={(e) => {
+                                                    form.setData('monto_soles', e.target.value);
+                                                    deudaValidation.validateField('monto_soles', e.target.value);
+                                                }}
                                             />
-                                        </div>
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="vencimiento">Fecha de vencimiento</Label>
+                                        </FormField>
+                                        <FormField
+                                            label="Fecha de vencimiento"
+                                            htmlFor="vencimiento"
+                                            required
+                                            error={deudaValidation.getError('vencimiento', form.errors)}
+                                        >
                                             <Input
                                                 id="vencimiento"
                                                 type="date"
+                                                className={errorRing(deudaValidation.getError('vencimiento', form.errors))}
                                                 value={form.data.vencimiento}
-                                                onChange={(e) => form.setData('vencimiento', e.target.value)}
-                                                required
+                                                onChange={(e) => {
+                                                    form.setData('vencimiento', e.target.value);
+                                                    deudaValidation.validateField('vencimiento', e.target.value);
+                                                }}
                                             />
-                                        </div>
+                                        </FormField>
                                     </div>
                                 </DialogBody>
                                 <DialogFooter>
@@ -462,26 +512,26 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                     </Card>
                 )}
 
-                <section className="grid grid-cols-2 divide-x divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 bg-white lg:grid-cols-4">
-                    <div className="p-4">
+                <section className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-zinc-200 bg-zinc-200 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="bg-white p-4">
                         <p className="text-xs text-zinc-500">Pendiente total</p>
                         <p className="mt-1 text-lg font-bold tabular-nums text-zinc-900">
                             {formatSoles(resumen.pendiente_cents)}
                         </p>
                     </div>
-                    <div className="p-4">
+                    <div className="bg-white p-4">
                         <p className="text-xs text-zinc-500">Cartera vencida</p>
                         <p className="mt-1 text-lg font-bold tabular-nums text-red-600">
                             {formatSoles(resumen.vencido_cents)}
                         </p>
                     </div>
-                    <div className="border-t border-zinc-200 p-4 lg:border-t-0">
+                    <div className="bg-white p-4">
                         <p className="text-xs text-zinc-500">Cobrado</p>
                         <p className="mt-1 text-lg font-bold tabular-nums text-emerald-700">
                             {formatSoles(resumen.pagado_cents)}
                         </p>
                     </div>
-                    <div className="border-t border-zinc-200 p-4 lg:border-t-0">
+                    <div className="bg-white p-4">
                         <p className="text-xs text-zinc-500 tabular-nums">
                             En vista ({resumen.filtrado_count})
                         </p>

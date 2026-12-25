@@ -1,9 +1,11 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { ExternalLink, MessageSquare, Plus, Send } from 'lucide-react';
+import { ExternalLink, MessageSquare, Play, Plus, Send, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import { CarteraNavBar } from '@/components/CarteraNavBar';
 import { DataTableShell, TableEmptyRow, getRowNumber, useTableSelection } from '@/components/DataTableShell';
+import { FormField, errorRing, useClientValidation } from '@/components/FormField';
+import { v } from '@/lib/validation';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -60,7 +62,25 @@ interface DeudaCobrarItem {
     cliente_id: string;
     cliente_nombre: string;
     cliente_telefono: string | null;
+    cobrador_id?: string | null;
+    cobrador_nombre?: string | null;
     portal_url: string | null;
+}
+
+interface ReglaItem {
+    id: string;
+    nombre: string;
+    dias_relativos: number;
+    accion: string;
+    canal: string;
+    mensaje_plantilla: string | null;
+    activo: boolean;
+}
+
+interface CobradorItem {
+    id: string;
+    name: string;
+    rol: string;
 }
 
 interface HistorialItem {
@@ -78,6 +98,8 @@ interface CobranzaProps {
     plantillas: PlantillaItem[];
     deudasPorCobrar: PaginatedData<DeudaCobrarItem>;
     historial: PaginatedData<HistorialItem>;
+    reglas?: ReglaItem[];
+    cobradores?: CobradorItem[];
 }
 
 const defaultTemplate =
@@ -104,9 +126,13 @@ export default function CobranzaIndex({
     plantillas,
     deudasPorCobrar,
     historial,
+    reglas = [],
+    cobradores = [],
 }: CobranzaProps) {
     const [tplOpen, setTplOpen] = useState(false);
+    const [reglaOpen, setReglaOpen] = useState(false);
     const [urgencia, setUrgencia] = useState<'todas' | 'vencidas' | 'por_vencer'>('todas');
+    const [cobradorFilter, setCobradorFilter] = useState<string>('todos');
     const [searchCartera, setSearchCartera] = useState('');
     const [searchHistorial, setSearchHistorial] = useState('');
     const [selectedPlantillaId, setSelectedPlantillaId] = useState<string>(
@@ -116,12 +142,43 @@ export default function CobranzaIndex({
         deudasPorCobrar.data[0]?.id ?? null
     );
 
+    const reglaForm = useForm({
+        nombre: '',
+        dias_relativos: '-3',
+        accion: 'notificar_whatsapp',
+        canal: 'whatsapp',
+        mensaje_plantilla: defaultTemplate,
+    });
+
+    const reglaValidation = useClientValidation<typeof reglaForm.data>({
+        nombre: [v.required('Ingresa un nombre para la regla.'), v.minLength(3)],
+        dias_relativos: [v.required('Indica los días relativos.'), v.integerRange(-30, 180)],
+    });
+
+    const handleCreateRegla = (event: FormEvent) => {
+        event.preventDefault();
+        if (!reglaValidation.validate(reglaForm.data)) return;
+        reglaForm.post('/cobranza/reglas', {
+            preserveScroll: true,
+            onSuccess: () => {
+                reglaForm.reset('nombre');
+                reglaValidation.clear();
+                setReglaOpen(false);
+            },
+        });
+    };
+
     const tplForm = useForm({
         nombre: '',
         canal: 'whatsapp',
         evento: 'recordatorio_previo',
         asunto: '',
         cuerpo: defaultTemplate,
+    });
+
+    const tplValidation = useClientValidation<typeof tplForm.data>({
+        nombre: [v.required('Ingresa un nombre para la plantilla.'), v.minLength(3)],
+        cuerpo: [v.required('Escribe el mensaje de la plantilla.'), v.minLength(10)],
     });
 
     const activeTemplateText = useMemo(() => {
@@ -134,6 +191,10 @@ export default function CobranzaIndex({
         return deudasPorCobrar.data.filter((d) => {
             if (urgencia === 'vencidas' && !d.vencida) return false;
             if (urgencia === 'por_vencer' && d.vencida) return false;
+            if (cobradorFilter === 'sin_asignar' && d.cobrador_id) return false;
+            if (cobradorFilter !== 'todos' && cobradorFilter !== 'sin_asignar' && d.cobrador_id !== cobradorFilter) {
+                return false;
+            }
             if (!term) return true;
             return (
                 d.cliente_nombre.toLowerCase().includes(term) ||
@@ -141,7 +202,7 @@ export default function CobranzaIndex({
                 (d.cliente_telefono ?? '').toLowerCase().includes(term)
             );
         });
-    }, [deudasPorCobrar.data, urgencia, searchCartera]);
+    }, [deudasPorCobrar.data, urgencia, cobradorFilter, searchCartera]);
 
     const filteredHistorial = useMemo(() => {
         const term = searchHistorial.trim().toLowerCase();
@@ -165,9 +226,11 @@ export default function CobranzaIndex({
 
     const handleCreatePlantilla = (event: FormEvent) => {
         event.preventDefault();
+        if (!tplValidation.validate(tplForm.data)) return;
         tplForm.post('/cobranza/plantillas', {
             onSuccess: () => {
                 tplForm.reset('nombre', 'asunto');
+                tplValidation.clear();
                 setTplOpen(false);
             },
         });
@@ -214,18 +277,25 @@ export default function CobranzaIndex({
                                 Haz clic en una variable para insertarla en el cuerpo del mensaje.
                             </DialogDescription>
                         </DialogHeader>
-                        <form onSubmit={handleCreatePlantilla}>
+                        <form onSubmit={handleCreatePlantilla} noValidate>
                             <DialogBody>
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="tpl-nombre">Nombre</Label>
+                                <FormField
+                                    label="Nombre"
+                                    htmlFor="tpl-nombre"
+                                    required
+                                    error={tplValidation.getError('nombre', tplForm.errors)}
+                                >
                                     <Input
                                         id="tpl-nombre"
                                         placeholder="Ej. Aviso 3 días antes"
+                                        className={errorRing(tplValidation.getError('nombre', tplForm.errors))}
                                         value={tplForm.data.nombre}
-                                        onChange={(e) => tplForm.setData('nombre', e.target.value)}
-                                        required
+                                        onChange={(e) => {
+                                            tplForm.setData('nombre', e.target.value);
+                                            tplValidation.validateField('nombre', e.target.value);
+                                        }}
                                     />
-                                </div>
+                                </FormField>
                                 <div className="grid gap-3 sm:grid-cols-2">
                                     <div className="space-y-1.5">
                                         <Label>Canal</Label>
@@ -284,10 +354,18 @@ export default function CobranzaIndex({
                                     <Textarea
                                         id="tpl-cuerpo"
                                         rows={4}
+                                        className={errorRing(tplValidation.getError('cuerpo', tplForm.errors))}
                                         value={tplForm.data.cuerpo}
-                                        onChange={(e) => tplForm.setData('cuerpo', e.target.value)}
-                                        required
+                                        onChange={(e) => {
+                                            tplForm.setData('cuerpo', e.target.value);
+                                            tplValidation.validateField('cuerpo', e.target.value);
+                                        }}
                                     />
+                                    {tplValidation.getError('cuerpo', tplForm.errors) && (
+                                        <p className="text-xs font-medium text-red-600">
+                                            {tplValidation.getError('cuerpo', tplForm.errors)}
+                                        </p>
+                                    )}
                                 </div>
                             </DialogBody>
                             <DialogFooter>
@@ -318,6 +396,9 @@ export default function CobranzaIndex({
                     <TabsTrigger value="plantillas" className="tabular-nums">
                         Plantillas ({plantillas.length})
                     </TabsTrigger>
+                    <TabsTrigger value="reglas" className="tabular-nums">
+                        Reglas automáticas ({reglas.length})
+                    </TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="cartera" className="space-y-4">
@@ -342,9 +423,27 @@ export default function CobranzaIndex({
                                 searchValue={searchCartera}
                                 onSearchChange={setSearchCartera}
                                 searchPlaceholder="Buscar cliente, concepto o teléfono..."
+                                filters={
+                                    cobradores.length > 0 ? (
+                                        <Select value={cobradorFilter} onValueChange={setCobradorFilter}>
+                                            <SelectTrigger className="h-8 w-full bg-white text-xs sm:w-44">
+                                                <SelectValue placeholder="Ruta / Cobrador" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="todos">Todos los cobradores</SelectItem>
+                                                <SelectItem value="sin_asignar">Sin cobrador asignado</SelectItem>
+                                                {cobradores.map((c) => (
+                                                    <SelectItem key={c.id} value={c.id}>
+                                                        Ruta: {c.name}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    ) : undefined
+                                }
                                 toolbarRight={
                                     <Select value={selectedPlantillaId} onValueChange={setSelectedPlantillaId}>
-                                        <SelectTrigger className="h-8 w-56 bg-white text-xs">
+                                        <SelectTrigger className="h-8 w-full bg-white text-xs sm:w-56">
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -375,6 +474,7 @@ export default function CobranzaIndex({
                                             <TableHead className="w-12">#</TableHead>
                                             <TableHead>Cliente</TableHead>
                                             <TableHead>Concepto</TableHead>
+                                            <TableHead>Cobrador</TableHead>
                                             <TableHead>Vencimiento</TableHead>
                                             <TableHead className="text-right">Saldo</TableHead>
                                             <TableHead className="text-right">Acciones</TableHead>
@@ -383,7 +483,7 @@ export default function CobranzaIndex({
                                     <TableBody>
                                         {filteredDeudas.length === 0 ? (
                                             <TableEmptyRow
-                                                colSpan={7}
+                                                colSpan={8}
                                                 icon={<MessageSquare className="h-7 w-7" />}
                                                 title="No hay cuotas en esta bandeja"
                                                 description="Cambia el filtro de urgencia o limpia la búsqueda."
@@ -420,6 +520,30 @@ export default function CobranzaIndex({
                                                         </p>
                                                     </TableCell>
                                                     <TableCell>{deuda.concepto}</TableCell>
+                                                    <TableCell onClick={(e) => e.stopPropagation()}>
+                                                        <Select
+                                                            value={deuda.cobrador_id ?? 'none'}
+                                                            onValueChange={(val) =>
+                                                                router.patch(
+                                                                    `/deudas/${deuda.id}/cobrador`,
+                                                                    { cobrador_id: val === 'none' ? null : val },
+                                                                    { preserveScroll: true }
+                                                                )
+                                                            }
+                                                        >
+                                                            <SelectTrigger className="h-7 w-32 text-xs">
+                                                                <SelectValue placeholder="Sin ruta" />
+                                                            </SelectTrigger>
+                                                            <SelectContent>
+                                                                <SelectItem value="none">Sin asignar</SelectItem>
+                                                                {cobradores.map((c) => (
+                                                                    <SelectItem key={c.id} value={c.id}>
+                                                                        {c.name}
+                                                                    </SelectItem>
+                                                                ))}
+                                                            </SelectContent>
+                                                        </Select>
+                                                    </TableCell>
                                                     <TableCell className="text-xs tabular-nums">
                                                         <span
                                                             className={
@@ -611,6 +735,208 @@ export default function CobranzaIndex({
                             ))
                         )}
                     </div>
+                </TabsContent>
+
+                <TabsContent value="reglas" className="space-y-4">
+                    <DataTableShell
+                        title="Motor de reglas automáticas (Dunning)"
+                        description="Automatiza recordatorios previos, avisos de mora y suspensiones respetando promesas vigentes"
+                        toolbarRight={
+                            <div className="flex items-center gap-2">
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => router.post('/cobranza/reglas/ejecutar', {}, { preserveScroll: true })}
+                                >
+                                    <Play className="h-3.5 w-3.5" />
+                                    Ejecutar barrido ahora
+                                </Button>
+                                <Dialog open={reglaOpen} onOpenChange={setReglaOpen}>
+                                    <DialogTrigger asChild>
+                                        <Button type="button" size="sm" variant="accent">
+                                            <Plus className="h-3.5 w-3.5" />
+                                            Nueva regla
+                                        </Button>
+                                    </DialogTrigger>
+                                    <DialogContent>
+                                        <DialogHeader icon={<SlidersHorizontal className="h-4 w-4" />} badge="Automatización">
+                                            <DialogTitle>Nueva regla de cobranza</DialogTitle>
+                                            <DialogDescription>
+                                                Define cuántos días antes (negativo) o después (positivo) del vencimiento se dispara la acción.
+                                            </DialogDescription>
+                                        </DialogHeader>
+                                        <form onSubmit={handleCreateRegla} noValidate>
+                                            <DialogBody>
+                                                <FormField
+                                                    label="Nombre de la regla"
+                                                    htmlFor="regla-nombre"
+                                                    required
+                                                    error={reglaValidation.getError('nombre', reglaForm.errors)}
+                                                >
+                                                    <Input
+                                                        id="regla-nombre"
+                                                        placeholder="Ej. Aviso preventivo 3 días antes"
+                                                        className={errorRing(reglaValidation.getError('nombre', reglaForm.errors))}
+                                                        value={reglaForm.data.nombre}
+                                                        onChange={(e) => {
+                                                            reglaForm.setData('nombre', e.target.value);
+                                                            reglaValidation.validateField('nombre', e.target.value);
+                                                        }}
+                                                    />
+                                                </FormField>
+                                                <div className="grid gap-3 sm:grid-cols-3">
+                                                    <FormField
+                                                        label="Días relativos"
+                                                        htmlFor="regla-dias"
+                                                        required
+                                                        error={reglaValidation.getError('dias_relativos', reglaForm.errors)}
+                                                    >
+                                                        <Input
+                                                            id="regla-dias"
+                                                            type="number"
+                                                            min={-30}
+                                                            max={180}
+                                                            className={errorRing(reglaValidation.getError('dias_relativos', reglaForm.errors))}
+                                                            value={reglaForm.data.dias_relativos}
+                                                            onChange={(e) => {
+                                                                reglaForm.setData('dias_relativos', e.target.value);
+                                                                reglaValidation.validateField('dias_relativos', e.target.value);
+                                                            }}
+                                                        />
+                                                    </FormField>
+                                                    <div className="space-y-1.5">
+                                                        <Label>Acción</Label>
+                                                        <Select
+                                                            value={reglaForm.data.accion}
+                                                            onValueChange={(v) => reglaForm.setData('accion', v)}
+                                                        >
+                                                            <SelectTrigger>
+                                                                <SelectValue />
+                                                            </SelectTrigger>
+                                                            <SelectContent>
+                                                                <SelectItem value="notificar_whatsapp">Notificar WhatsApp</SelectItem>
+                                                                <SelectItem value="notificar_email">Notificar correo</SelectItem>
+                                                                <SelectItem value="suspender_suscripcion">Suspender suscripción</SelectItem>
+                                                            </SelectContent>
+                                                        </Select>
+                                                    </div>
+                                                    <div className="space-y-1.5">
+                                                        <Label>Canal</Label>
+                                                        <Select
+                                                            value={reglaForm.data.canal}
+                                                            onValueChange={(v) => reglaForm.setData('canal', v)}
+                                                        >
+                                                            <SelectTrigger>
+                                                                <SelectValue />
+                                                            </SelectTrigger>
+                                                            <SelectContent>
+                                                                <SelectItem value="whatsapp">WhatsApp</SelectItem>
+                                                                <SelectItem value="email">Correo</SelectItem>
+                                                                <SelectItem value="sms">SMS</SelectItem>
+                                                            </SelectContent>
+                                                        </Select>
+                                                    </div>
+                                                </div>
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="regla-msg">Plantilla de mensaje</Label>
+                                                    <Textarea
+                                                        id="regla-msg"
+                                                        rows={3}
+                                                        value={reglaForm.data.mensaje_plantilla}
+                                                        onChange={(e) => reglaForm.setData('mensaje_plantilla', e.target.value)}
+                                                    />
+                                                </div>
+                                            </DialogBody>
+                                            <DialogFooter>
+                                                <Button type="button" variant="outline" onClick={() => setReglaOpen(false)}>
+                                                    Cancelar
+                                                </Button>
+                                                <Button type="submit" variant="accent" disabled={reglaForm.processing}>
+                                                    Guardar regla
+                                                </Button>
+                                            </DialogFooter>
+                                        </form>
+                                    </DialogContent>
+                                </Dialog>
+                            </div>
+                        }
+                        totalCount={reglas.length}
+                        itemLabel="reglas"
+                    >
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead className="w-12">#</TableHead>
+                                    <TableHead>Regla</TableHead>
+                                    <TableHead>Disparador</TableHead>
+                                    <TableHead>Acción</TableHead>
+                                    <TableHead>Estado</TableHead>
+                                    <TableHead className="text-right">Acciones</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {reglas.length === 0 ? (
+                                    <TableEmptyRow
+                                        colSpan={6}
+                                        icon={<SlidersHorizontal className="h-7 w-7" />}
+                                        title="Aún no hay reglas automáticas"
+                                        description="Crea reglas como -3 días para recordatorio previo o +10 días para suspensión."
+                                    />
+                                ) : (
+                                    reglas.map((r, idx) => (
+                                        <TableRow key={r.id}>
+                                            <TableCell className="text-xs tabular-nums text-zinc-400">
+                                                {getRowNumber(idx)}
+                                            </TableCell>
+                                            <TableCell className="font-semibold text-zinc-900">{r.nombre}</TableCell>
+                                            <TableCell className="text-xs tabular-nums text-zinc-600">
+                                                {r.dias_relativos === 0
+                                                    ? 'Día del vencimiento'
+                                                    : r.dias_relativos < 0
+                                                      ? `${Math.abs(r.dias_relativos)} días antes`
+                                                      : `${r.dias_relativos} días después`}
+                                            </TableCell>
+                                            <TableCell>
+                                                <Badge variant="outline">{r.accion}</Badge>
+                                            </TableCell>
+                                            <TableCell>
+                                                <Badge variant={r.activo ? 'success' : 'default'}>
+                                                    {r.activo ? 'Activa' : 'Pausada'}
+                                                </Badge>
+                                            </TableCell>
+                                            <TableCell className="text-right">
+                                                <div className="flex items-center justify-end gap-1.5">
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        onClick={() =>
+                                                            router.patch(`/cobranza/reglas/${r.id}/toggle`, {}, { preserveScroll: true })
+                                                        }
+                                                    >
+                                                        {r.activo ? 'Pausar' : 'Activar'}
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        size="icon"
+                                                        variant="ghost"
+                                                        className="h-8 w-8"
+                                                        onClick={() =>
+                                                            router.delete(`/cobranza/reglas/${r.id}`, { preserveScroll: true })
+                                                        }
+                                                        aria-label="Eliminar regla"
+                                                    >
+                                                        <Trash2 className="h-3.5 w-3.5 text-red-600" />
+                                                    </Button>
+                                                </div>
+                                            </TableCell>
+                                        </TableRow>
+                                    ))
+                                )}
+                            </TableBody>
+                        </Table>
+                    </DataTableShell>
                 </TabsContent>
             </Tabs>
         </AppLayout>

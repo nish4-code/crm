@@ -7,6 +7,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Deuda;
 use App\Models\NotificacionCobranza;
 use App\Models\PlantillaNotificacion;
+use App\Models\ReglaCobranza;
+use App\Models\User;
 use App\Services\Collections\CollectionNotificationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -39,7 +41,7 @@ class CobranzaController extends Controller
             ]);
 
         $deudasPorCobrar = Deuda::query()
-            ->with('cliente:id,nombre_completo,documento,telefono,portal_token')
+            ->with(['cliente:id,nombre_completo,documento,telefono,portal_token', 'cobrador:id,name'])
             ->whereIn('estado', [DeudaEstado::Pendiente, DeudaEstado::ParcialmentePagada, DeudaEstado::EnVerificacion])
             ->orderBy('vencimiento')
             ->paginate(20, ['*'], 'cartera_page')
@@ -54,10 +56,31 @@ class CobranzaController extends Controller
                 'cliente_id' => $deuda->cliente_id,
                 'cliente_nombre' => $deuda->cliente?->nombre_completo ?? 'Sin cliente',
                 'cliente_telefono' => $deuda->cliente?->telefono,
+                'cobrador_id' => $deuda->cobrador_id,
+                'cobrador_nombre' => $deuda->cobrador?->name,
                 'portal_url' => $deuda->cliente?->portal_token
                     ? $portalBaseUrl.'/portal/'.$deuda->cliente->portal_token
                     : null,
             ]);
+
+        $reglas = ReglaCobranza::query()
+            ->orderBy('dias_relativos')
+            ->get()
+            ->map(fn (ReglaCobranza $r): array => [
+                'id' => $r->id,
+                'nombre' => $r->nombre,
+                'dias_relativos' => $r->dias_relativos,
+                'accion' => $r->accion,
+                'canal' => $r->canal,
+                'mensaje_plantilla' => $r->mensaje_plantilla,
+                'activo' => $r->activo,
+            ]);
+
+        $cobradores = User::query()
+            ->where('empresa_id', (string) $request->user()->empresa_id)
+            ->where('activo', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'rol']);
 
         $historial = NotificacionCobranza::query()
             ->with(['cliente:id,nombre_completo', 'deuda:id,concepto'])
@@ -79,7 +102,22 @@ class CobranzaController extends Controller
             'plantillas' => $plantillas,
             'deudasPorCobrar' => $deudasPorCobrar,
             'historial' => $historial,
+            'reglas' => $reglas,
+            'cobradores' => $cobradores,
         ]);
+    }
+
+    public function asignarCobrador(Request $request, Deuda $deuda): RedirectResponse
+    {
+        $validated = $request->validate([
+            'cobrador_id' => ['nullable', 'uuid'],
+        ]);
+
+        $deuda->update([
+            'cobrador_id' => $validated['cobrador_id'] ?: null,
+        ]);
+
+        return back()->with('success', 'Cobrador asignado a la cuota.');
     }
 
     public function storePlantilla(Request $request): RedirectResponse

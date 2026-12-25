@@ -37,7 +37,7 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { formatFechaCorta, formatSoles } from '@/lib/utils';
+import { formatFechaCorta, formatSoles, todayLimaIso } from '@/lib/utils';
 
 interface ClienteShowProps {
     cliente: {
@@ -89,6 +89,15 @@ interface ClienteShowProps {
         deuda_concepto: string;
         enviada_at: string | null;
     }>;
+    gestiones?: Array<{
+        id: string;
+        canal: string;
+        resultado: string;
+        resumen: string;
+        proximo_contacto_at: string | null;
+        usuario: string;
+        created_at: string | null;
+    }>;
 }
 
 export default function ClientesShow({
@@ -97,8 +106,23 @@ export default function ClientesShow({
     deudas,
     suscripciones,
     notificaciones,
+    gestiones = [],
 }: ClienteShowProps) {
     const [newDebtOpen, setNewDebtOpen] = useState(false);
+    const gestionForm = useForm({
+        canal: 'llamada',
+        resultado: 'contactado',
+        resumen: '',
+        proximo_contacto_at: '',
+    });
+
+    const handleStoreGestion = (event: FormEvent) => {
+        event.preventDefault();
+        gestionForm.post(`/clientes/${cliente.id}/gestiones`, {
+            preserveScroll: true,
+            onSuccess: () => gestionForm.reset('resumen', 'proximo_contacto_at'),
+        });
+    };
 
     const editForm = useForm({
         nombre_completo: cliente.nombre_completo,
@@ -115,7 +139,7 @@ export default function ClientesShow({
         cliente_id: String(cliente.id),
         concepto: '',
         monto_soles: '',
-        vencimiento: new Date().toISOString().slice(0, 10),
+        vencimiento: todayLimaIso(),
     });
 
     const handleUpdate = (event: FormEvent) => {
@@ -567,6 +591,82 @@ export default function ClientesShow({
                                         Agregar
                                     </Button>
                                 </form>
+                            </CardContent>
+                        </Card>
+
+                        <Card className="border-zinc-200 bg-white">
+                            <CardHeader className="pb-3">
+                                <CardTitle className="text-sm font-bold text-zinc-900">
+                                    Bitácora CRM de gestiones ({gestiones.length})
+                                </CardTitle>
+                            </CardHeader>
+                            <CardContent className="space-y-3">
+                                <form onSubmit={handleStoreGestion} className="space-y-2 rounded-xl border border-zinc-100 bg-zinc-50/60 p-3">
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <select
+                                            value={gestionForm.data.canal}
+                                            onChange={(e) => gestionForm.setData('canal', e.target.value)}
+                                            className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs"
+                                        >
+                                            <option value="llamada">Llamada</option>
+                                            <option value="whatsapp">WhatsApp</option>
+                                            <option value="visita">Visita</option>
+                                            <option value="correo">Correo</option>
+                                        </select>
+                                        <select
+                                            value={gestionForm.data.resultado}
+                                            onChange={(e) => gestionForm.setData('resultado', e.target.value)}
+                                            className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs"
+                                        >
+                                            <option value="contactado">Contactado</option>
+                                            <option value="promesa">Promesa</option>
+                                            <option value="sin_respuesta">Sin respuesta</option>
+                                            <option value="reclamo">Reclamo</option>
+                                            <option value="acuerdo">Acuerdo</option>
+                                        </select>
+                                    </div>
+                                    <Input
+                                        placeholder="Resumen de la llamada o visita..."
+                                        className="h-8 bg-white text-xs"
+                                        value={gestionForm.data.resumen}
+                                        onChange={(e) => gestionForm.setData('resumen', e.target.value)}
+                                        required
+                                    />
+                                    <div className="flex items-center justify-between gap-2">
+                                        <Input
+                                            type="date"
+                                            className="h-8 bg-white text-xs"
+                                            value={gestionForm.data.proximo_contacto_at}
+                                            onChange={(e) => gestionForm.setData('proximo_contacto_at', e.target.value)}
+                                        />
+                                        <Button type="submit" size="sm" variant="accent" disabled={gestionForm.processing}>
+                                            Registrar
+                                        </Button>
+                                    </div>
+                                </form>
+
+                                <div className="divide-y divide-zinc-100">
+                                    {gestiones.length === 0 ? (
+                                        <p className="py-2 text-xs text-zinc-500">Sin gestiones registradas aún.</p>
+                                    ) : (
+                                        gestiones.slice(0, 6).map((g) => (
+                                            <div key={g.id} className="py-2.5 text-xs">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <Badge variant="outline">{g.canal}</Badge>
+                                                        <Badge variant="default">{g.resultado}</Badge>
+                                                    </div>
+                                                    <span className="text-[11px] text-zinc-400 tabular-nums">{g.created_at}</span>
+                                                </div>
+                                                <p className="mt-1 text-zinc-700">{g.resumen}</p>
+                                                <p className="mt-0.5 text-[11px] text-zinc-400">
+                                                    Por {g.usuario}
+                                                    {g.proximo_contacto_at ? ` · Próximo contacto: ${g.proximo_contacto_at}` : ''}
+                                                </p>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
                             </CardContent>
                         </Card>
 

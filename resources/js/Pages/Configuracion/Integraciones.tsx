@@ -4,6 +4,8 @@ import { useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import { ConfigNavBar } from '@/components/ConfigNavBar';
 import { DataTableShell, TableEmptyRow, getRowNumber, useTableSelection } from '@/components/DataTableShell';
+import { FormField, errorRing, useClientValidation } from '@/components/FormField';
+import { v } from '@/lib/validation';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -91,6 +93,12 @@ export default function IntegracionesConfig({ webhooks, entregas, apiTokens }: I
         eventos: ['pago.conciliado', 'deuda.pagada'] as string[],
     });
 
+    const validation = useClientValidation<typeof form.data>({
+        nombre: [v.required('Ingresa el nombre del endpoint.'), v.minLength(3)],
+        url: [v.required('Ingresa la URL destino HTTPS.'), v.url()],
+        eventos: [v.required('Selecciona al menos un evento.')],
+    });
+
     const toggleEvento = (key: string) => {
         const exists = form.data.eventos.includes(key);
         form.setData(
@@ -101,9 +109,11 @@ export default function IntegracionesConfig({ webhooks, entregas, apiTokens }: I
 
     const handleCreate = (event: FormEvent) => {
         event.preventDefault();
+        if (!validation.validate(form.data)) return;
         form.post('/configuracion/integraciones/webhooks', {
             onSuccess: () => {
                 form.reset('nombre', 'url');
+                validation.clear();
                 setOpen(false);
             },
         });
@@ -131,31 +141,48 @@ export default function IntegracionesConfig({ webhooks, entregas, apiTokens }: I
                                 Cada solicitud incluirá la cabecera X-Cobros-Signature firmada con HMAC-SHA256.
                             </DialogDescription>
                         </DialogHeader>
-                        <form onSubmit={handleCreate}>
+                        <form onSubmit={handleCreate} noValidate>
                             <DialogBody>
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="wh-nombre">Nombre</Label>
+                                <FormField
+                                    label="Nombre"
+                                    htmlFor="wh-nombre"
+                                    required
+                                    error={validation.getError('nombre', form.errors)}
+                                >
                                     <Input
                                         id="wh-nombre"
                                         placeholder="Ej. Reconexión MikroTik / SmartOLT"
+                                        className={errorRing(validation.getError('nombre', form.errors))}
                                         value={form.data.nombre}
-                                        onChange={(e) => form.setData('nombre', e.target.value)}
-                                        required
+                                        onChange={(e) => {
+                                            form.setData('nombre', e.target.value);
+                                            validation.validateField('nombre', e.target.value);
+                                        }}
                                     />
-                                </div>
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="wh-url">URL destino (HTTPS)</Label>
+                                </FormField>
+                                <FormField
+                                    label="URL destino (HTTPS)"
+                                    htmlFor="wh-url"
+                                    required
+                                    error={validation.getError('url', form.errors)}
+                                >
                                     <Input
                                         id="wh-url"
                                         type="url"
                                         placeholder="https://api.tuempresa.pe/webhooks/cobros"
+                                        className={errorRing(validation.getError('url', form.errors))}
                                         value={form.data.url}
-                                        onChange={(e) => form.setData('url', e.target.value)}
-                                        required
+                                        onChange={(e) => {
+                                            form.setData('url', e.target.value);
+                                            validation.validateField('url', e.target.value);
+                                        }}
                                     />
-                                </div>
-                                <div className="space-y-2">
-                                    <Label>Eventos suscritos</Label>
+                                </FormField>
+                                <FormField
+                                    label="Eventos suscritos"
+                                    required
+                                    error={validation.getError('eventos', form.errors)}
+                                >
                                     <div className="grid gap-2 sm:grid-cols-2">
                                         {availableEvents.map((ev) => {
                                             const active = form.data.eventos.includes(ev.key);
@@ -183,7 +210,7 @@ export default function IntegracionesConfig({ webhooks, entregas, apiTokens }: I
                                             );
                                         })}
                                     </div>
-                                </div>
+                                </FormField>
                             </DialogBody>
                             <DialogFooter>
                                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>
@@ -342,13 +369,13 @@ export default function IntegracionesConfig({ webhooks, entregas, apiTokens }: I
                                     onSuccess: () => tokenForm.reset(),
                                 });
                             }}
-                            className="flex items-center gap-2"
+                            className="flex w-full flex-wrap items-center gap-2 sm:w-auto"
                         >
                             <Input
                                 placeholder="Nombre de integración (ej. ERP)"
                                 value={tokenForm.data.nombre}
                                 onChange={(e) => tokenForm.setData('nombre', e.target.value)}
-                                className="h-8 w-56 text-xs"
+                                className="h-8 w-full text-xs sm:w-56"
                                 required
                             />
                             <Button type="submit" size="sm" variant="accent" disabled={tokenForm.processing}>
