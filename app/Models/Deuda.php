@@ -6,6 +6,7 @@ use App\Enums\DeudaEstado;
 use App\Models\Concerns\BelongsToEmpresa;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Deuda extends Model
 {
@@ -16,8 +17,11 @@ class Deuda extends Model
     protected $fillable = [
         'empresa_id',
         'cliente_id',
+        'suscripcion_id',
         'concepto',
         'monto_cents',
+        'monto_pagado_cents',
+        'saldo_pendiente_cents',
         'vencimiento',
         'estado',
         'pago_asignado_id',
@@ -25,10 +29,24 @@ class Deuda extends Model
         'pagada_at',
     ];
 
+    protected static function booted(): void
+    {
+        static::creating(function (Deuda $deuda): void {
+            if ($deuda->monto_pagado_cents === null) {
+                $deuda->monto_pagado_cents = 0;
+            }
+            if ($deuda->saldo_pendiente_cents === null) {
+                $deuda->saldo_pendiente_cents = max(0, (int) $deuda->monto_cents - (int) $deuda->monto_pagado_cents);
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return [
             'monto_cents' => 'integer',
+            'monto_pagado_cents' => 'integer',
+            'saldo_pendiente_cents' => 'integer',
             'vencimiento' => 'date',
             'estado' => DeudaEstado::class,
             'pagada_at' => 'datetime',
@@ -48,5 +66,15 @@ class Deuda extends Model
     public function empatePago(): BelongsTo
     {
         return $this->belongsTo(PagoRecibido::class, 'empate_pago_id');
+    }
+
+    public function aplicaciones(): HasMany
+    {
+        return $this->hasMany(PagoAplicacion::class, 'deuda_id');
+    }
+
+    public function suscripcion(): BelongsTo
+    {
+        return $this->belongsTo(Suscripcion::class, 'suscripcion_id');
     }
 }

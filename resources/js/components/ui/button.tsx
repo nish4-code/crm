@@ -4,17 +4,17 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-    'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 cursor-pointer',
+    'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 cursor-pointer',
     {
         variants: {
             variant: {
-                default: 'bg-stone-900 text-white hover:bg-stone-800 shadow-xs',
-                accent: 'bg-orange-600 text-white hover:bg-orange-700 shadow-xs',
+                default: 'bg-[#111315] text-white hover:bg-zinc-800 shadow-xs',
+                accent: 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs',
                 destructive: 'bg-red-600 text-white hover:bg-red-700 shadow-xs',
-                outline: 'border border-stone-200 bg-white text-stone-800 hover:border-orange-200 hover:bg-orange-50/60 hover:text-orange-900',
-                secondary: 'bg-stone-100 text-stone-900 hover:bg-stone-200',
-                ghost: 'text-stone-700 hover:bg-orange-50 hover:text-orange-800',
-                link: 'text-orange-600 underline-offset-4 hover:underline',
+                outline: 'border border-zinc-200 bg-white text-zinc-800 hover:border-emerald-200 hover:bg-emerald-50/50 hover:text-emerald-900',
+                secondary: 'bg-zinc-100 text-zinc-900 hover:bg-zinc-200',
+                ghost: 'text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900',
+                link: 'text-emerald-700 underline-offset-4 hover:underline',
             },
             size: {
                 default: 'h-9 px-4 py-2',

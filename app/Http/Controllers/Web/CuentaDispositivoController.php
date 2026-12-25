@@ -7,6 +7,7 @@ use App\Models\CuentaReceptora;
 use App\Models\Dispositivo;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -59,10 +60,12 @@ class CuentaDispositivoController extends Controller
             'titular_alias_propio' => ['nullable', 'string', 'max:150'],
         ]);
 
-        CuentaReceptora::query()->create([
+        $cuenta = CuentaReceptora::query()->create([
             ...$validated,
             'activo' => true,
         ]);
+
+        Cache::forget("empresa:{$cuenta->empresa_id}:own_aliases");
 
         return back()->with('success', 'Cuenta receptora registrada.');
     }
@@ -77,6 +80,7 @@ class CuentaDispositivoController extends Controller
         ]);
 
         $cuenta->update($validated);
+        Cache::forget("empresa:{$cuenta->empresa_id}:own_aliases");
 
         return back()->with('success', 'Cuenta receptora actualizada.');
     }
@@ -104,6 +108,28 @@ class CuentaDispositivoController extends Controller
             ->with('success', 'Dispositivo registrado. Guarda el token ahora porque solo se muestra una vez.')
             ->with('generated_token', $plainToken)
             ->with('generated_device_name', $validated['nombre']);
+    }
+
+    public function toggleCuenta(CuentaReceptora $cuenta): RedirectResponse
+    {
+        $cuenta->update(['activo' => ! $cuenta->activo]);
+        Cache::forget("empresa:{$cuenta->empresa_id}:own_aliases");
+
+        return back()->with('success', $cuenta->activo ? 'Cuenta activada.' : 'Cuenta desactivada.');
+    }
+
+    public function rotarToken(Dispositivo $dispositivo): RedirectResponse
+    {
+        $plainToken = 'dev_'.Str::random(40);
+        $dispositivo->update([
+            'api_key_hash' => hash('sha256', $plainToken),
+            'api_key_prefix' => substr($plainToken, 0, 12),
+        ]);
+
+        return back()
+            ->with('success', 'Token rotado. El token anterior quedó revocado inmediatamente.')
+            ->with('generated_token', $plainToken)
+            ->with('generated_device_name', $dispositivo->nombre);
     }
 
     public function toggleDispositivo(Dispositivo $dispositivo): RedirectResponse

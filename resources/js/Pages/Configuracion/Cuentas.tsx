@@ -1,7 +1,8 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { Check, Copy, Plus, Smartphone, Wallet } from 'lucide-react';
+import { Check, Copy, Plus, RefreshCw, Smartphone, Wallet } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
+import { ConfigNavBar } from '@/components/ConfigNavBar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -138,6 +139,8 @@ export default function ConfiguracionCuentas({
         >
             <Head title="Cuentas y dispositivos" />
 
+            <ConfigNavBar />
+
             <div className="space-y-7">
                 {generatedToken && (
                     <Card className="border-orange-300 bg-orange-50/70">
@@ -146,7 +149,7 @@ export default function ConfiguracionCuentas({
                                 Token generado para {generatedDeviceName ?? 'nuevo dispositivo'}
                             </CardTitle>
                             <CardDescription className="text-orange-800">
-                                Copia este Bearer Token ahora. Por seguridad no volvera a mostrarse.
+                                Copia este Bearer Token ahora. Por seguridad no volverá a mostrarse.
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
@@ -167,7 +170,7 @@ export default function ConfiguracionCuentas({
                             <div className="space-y-2 rounded-xl border border-stone-200 bg-white p-4">
                                 <div className="flex items-center justify-between gap-2">
                                     <p className="text-xs font-semibold text-stone-900">
-                                        Configuracion MacroDroid (POST {apiEndpoint})
+                                        Configuración MacroDroid (POST {apiEndpoint})
                                     </p>
                                     <Button
                                         size="sm"
@@ -241,7 +244,7 @@ export default function ConfiguracionCuentas({
                                         />
                                     </div>
                                     <div className="space-y-1.5">
-                                        <Label htmlFor="cuenta-identificador">Numero o identificador</Label>
+                                        <Label htmlFor="cuenta-identificador">Número o identificador</Label>
                                         <Input
                                             id="cuenta-identificador"
                                             placeholder="987654321"
@@ -300,16 +303,28 @@ export default function ConfiguracionCuentas({
                                         </div>
                                     </div>
                                 </CardHeader>
-                                <CardContent className="space-y-1 text-xs text-stone-600">
-                                    <p>
-                                        Alias propio:{' '}
-                                        <span className="font-semibold text-stone-900">
-                                            {cuenta.titular_alias_propio ?? 'No configurado'}
-                                        </span>
-                                    </p>
-                                    <p className="tabular-nums">
-                                        Dispositivos vinculados: {cuenta.dispositivos_count}
-                                    </p>
+                                <CardContent className="flex items-end justify-between gap-3 text-xs text-stone-600">
+                                    <div className="space-y-1">
+                                        <p>
+                                            Alias propio:{' '}
+                                            <span className="font-semibold text-stone-900">
+                                                {cuenta.titular_alias_propio ?? 'No configurado'}
+                                            </span>
+                                        </p>
+                                        <p className="tabular-nums">
+                                            Dispositivos vinculados: {cuenta.dispositivos_count}
+                                        </p>
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() =>
+                                            router.patch(`/configuracion/cuentas/${cuenta.id}/toggle`, {}, { preserveScroll: true })
+                                        }
+                                    >
+                                        {cuenta.activo ? 'Desactivar' : 'Activar'}
+                                    </Button>
                                 </CardContent>
                             </Card>
                         ))}
@@ -337,7 +352,7 @@ export default function ConfiguracionCuentas({
                                 <DialogHeader>
                                     <DialogTitle>Registrar dispositivo</DialogTitle>
                                     <DialogDescription>
-                                        Se generara un Bearer Token unico para autenticar las notificaciones desde MacroDroid.
+                                        Se generará un Bearer Token único para autenticar las notificaciones desde MacroDroid.
                                     </DialogDescription>
                                 </DialogHeader>
                                 <form onSubmit={handleStoreDispositivo} className="space-y-4">
@@ -396,7 +411,7 @@ export default function ConfiguracionCuentas({
                         <CardContent className="divide-y divide-stone-100 p-0">
                             {dispositivos.length === 0 ? (
                                 <p className="p-5 text-sm text-stone-500">
-                                    Aun no hay dispositivos registrados.
+                                    Aún no hay dispositivos registrados.
                                 </p>
                             ) : (
                                 dispositivos.map((dispositivo) => (
@@ -419,24 +434,40 @@ export default function ConfiguracionCuentas({
                                                 </div>
                                                 <p className="text-xs text-stone-500 tabular-nums">
                                                     {dispositivo.cuenta_nombre} · Prefijo {dispositivo.api_key_prefix}... ·
-                                                    Ultimo ping: {formatFechaHoraLima(dispositivo.ultimo_ping_at)}
+                                                    Último ping: {formatFechaHoraLima(dispositivo.ultimo_ping_at)}
                                                 </p>
                                             </div>
                                         </div>
 
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() =>
-                                                router.patch(
-                                                    `/configuracion/dispositivos/${dispositivo.id}/toggle`,
-                                                    {},
-                                                    { preserveScroll: true }
-                                                )
-                                            }
-                                        >
-                                            {dispositivo.activo ? 'Desactivar' : 'Activar'}
-                                        </Button>
+                                        <div className="flex items-center gap-2">
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() =>
+                                                    router.post(
+                                                        `/configuracion/dispositivos/${dispositivo.id}/rotar-token`,
+                                                        {},
+                                                        { preserveScroll: true }
+                                                    )
+                                                }
+                                            >
+                                                <RefreshCw className="h-3.5 w-3.5 text-blue-700" />
+                                                Rotar token
+                                            </Button>
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() =>
+                                                    router.patch(
+                                                        `/configuracion/dispositivos/${dispositivo.id}/toggle`,
+                                                        {},
+                                                        { preserveScroll: true }
+                                                    )
+                                                }
+                                            >
+                                                {dispositivo.activo ? 'Desactivar' : 'Activar'}
+                                            </Button>
+                                        </div>
                                     </div>
                                 ))
                             )}

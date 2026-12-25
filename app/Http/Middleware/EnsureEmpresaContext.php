@@ -13,7 +13,7 @@ final class EnsureEmpresaContext
     {
         $user = $request->user();
 
-        if ($user === null || $user->empresa_id === null || ! $user->activo) {
+        if ($user === null || $user->empresa_id === null || ! $user->activo || ! $user->empresa?->activo) {
             abort(403, 'Usuario sin empresa activa.');
         }
 

@@ -14,11 +14,14 @@ class User extends Authenticatable
 
     protected $fillable = [
         'empresa_id',
+        'sucursal_id',
         'name',
         'email',
         'password',
         'rol',
         'activo',
+        'densidad_tabla',
+        'notificaciones_leidas_at',
     ];
 
     protected $hidden = [
@@ -31,11 +34,17 @@ class User extends Authenticatable
         return [
             'activo' => 'boolean',
             'password' => 'hashed',
+            'notificaciones_leidas_at' => 'datetime',
         ];
     }
 
     public function empresa(): BelongsTo
     {
         return $this->belongsTo(Empresa::class, 'empresa_id');
+    }
+
+    public function sucursal(): BelongsTo
+    {
+        return $this->belongsTo(Sucursal::class, 'sucursal_id');
     }
 }

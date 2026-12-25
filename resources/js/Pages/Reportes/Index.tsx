@@ -1,5 +1,5 @@
-import { Head, router } from '@inertiajs/react';
-import { Download, FileSpreadsheet } from 'lucide-react';
+import { Head, Link, router } from '@inertiajs/react';
+import { Download, Eye, FileSpreadsheet } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import { Badge } from '@/components/ui/badge';
@@ -23,7 +23,9 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { PaginationBar } from '@/components/PaginationBar';
 import { formatFechaCorta, formatProveedorLabel, formatSoles } from '@/lib/utils';
+import type { PaginatedData } from '@/types';
 
 interface ReportesProps {
     filtros: {
@@ -60,7 +62,7 @@ interface ReportesProps {
         nombre: string;
         proveedor: string;
     }>;
-    pagos: Array<{
+    pagos: PaginatedData<{
         id: number;
         fecha_pago: string;
         pagador_raw: string;
@@ -73,7 +75,7 @@ interface ReportesProps {
         estado: string;
         motivo_revision: string;
     }>;
-    deudas: Array<{
+    deudas: PaginatedData<{
         id: number;
         cliente_nombre: string;
         cliente_documento: string;
@@ -84,6 +86,17 @@ interface ReportesProps {
         estado: string;
         monto_cents: number;
     }>;
+    cierreDiario: {
+        fecha: string;
+        total_cents: number;
+        operaciones_count: number;
+        lineas: Array<{
+            canal: string;
+            origen: string;
+            cantidad: number;
+            total_cents: number;
+        }>;
+    };
 }
 
 function toLocalIso(date: Date): string {
@@ -100,6 +113,7 @@ export default function ReportesIndex({
     cuentas,
     pagos,
     deudas,
+    cierreDiario,
 }: ReportesProps) {
     const [desde, setDesde] = useState(filtros.desde);
     const [hasta, setHasta] = useState(filtros.hasta);
@@ -160,7 +174,7 @@ export default function ReportesIndex({
     return (
         <AppLayout
             title="Reportes"
-            subtitle="Reportes financieros y exportacion en Excel generados en el servidor"
+            subtitle="Reportes financieros y exportación en Excel generados en el servidor"
             actions={
                 <div className="flex items-center gap-2">
                     <Button asChild variant="outline" size="sm">
@@ -184,12 +198,12 @@ export default function ReportesIndex({
                 <Card>
                     <CardContent className="space-y-4 p-4">
                         <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-medium text-neutral-500">Periodo rapido:</span>
+                            <span className="text-xs font-medium text-neutral-500">Período rápido:</span>
                             <Button type="button" size="sm" variant="outline" onClick={() => applyPreset('hoy')}>
                                 Hoy
                             </Button>
                             <Button type="button" size="sm" variant="outline" onClick={() => applyPreset('7dias')}>
-                                Ultimos 7 dias
+                                Últimos 7 días
                             </Button>
                             <Button type="button" size="sm" variant="outline" onClick={() => applyPreset('mes')}>
                                 Este mes
@@ -249,7 +263,7 @@ export default function ReportesIndex({
                                         <SelectItem value="todos">Todos los estados</SelectItem>
                                         <SelectItem value="auto_conciliado">Auto conciliado</SelectItem>
                                         <SelectItem value="asignado">Asignado manual</SelectItem>
-                                        <SelectItem value="en_revision">En revision</SelectItem>
+                                        <SelectItem value="en_revision">En revisión</SelectItem>
                                         <SelectItem value="ignorado">Ignorado</SelectItem>
                                     </SelectContent>
                                 </Select>
@@ -279,7 +293,7 @@ export default function ReportesIndex({
                             {formatSoles(resumen.pendiente_cents)}
                         </p>
                         <p className="mt-1 text-xs text-neutral-500 tabular-nums">
-                            {resumen.deudas_pendientes_count} cuotas en el periodo
+                            {resumen.deudas_pendientes_count} cuotas en el período
                         </p>
                     </div>
 
@@ -294,12 +308,12 @@ export default function ReportesIndex({
                     </div>
 
                     <div className="border-t border-neutral-200/80 p-5 sm:border-l lg:border-t-0 lg:border-l-0">
-                        <p className="text-xs font-medium text-neutral-500">Tasa de recaudacion</p>
+                        <p className="text-xs font-medium text-neutral-500">Tasa de recaudación</p>
                         <p className="mt-2 text-2xl font-bold tabular-nums text-orange-600">
                             {resumen.tasa_recaudacion}%
                         </p>
                         <p className="mt-1 text-xs text-neutral-500 tabular-nums">
-                            En revision: {formatSoles(resumen.en_revision_cents)}
+                            En revisión: {formatSoles(resumen.en_revision_cents)}
                         </p>
                     </div>
                 </section>
@@ -307,17 +321,20 @@ export default function ReportesIndex({
                 <Tabs defaultValue="cobranzas">
                     <TabsList>
                         <TabsTrigger value="cobranzas" className="tabular-nums">
-                            Cobranzas ({pagos.length})
+                            Cobranzas ({pagos.total})
                         </TabsTrigger>
                         <TabsTrigger value="deudas" className="tabular-nums">
-                            Deudas y morosidad ({deudas.length})
+                            Deudas y morosidad ({deudas.total})
                         </TabsTrigger>
                         <TabsTrigger value="cuentas" className="tabular-nums">
                             Por cuenta ({porCuenta.length})
                         </TabsTrigger>
+                        <TabsTrigger value="cierre" className="tabular-nums">
+                            Cierre de caja ({cierreDiario.fecha})
+                        </TabsTrigger>
                     </TabsList>
 
-                    <TabsContent value="cobranzas">
+                    <TabsContent value="cobranzas" className="space-y-3">
                         <Card className="overflow-hidden">
                             <CardContent className="p-0">
                                 <Table>
@@ -328,17 +345,18 @@ export default function ReportesIndex({
                                             <TableHead>Cuenta</TableHead>
                                             <TableHead>Estado</TableHead>
                                             <TableHead className="text-right">Monto</TableHead>
+                                            <TableHead className="text-right">Acción</TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {pagos.length === 0 ? (
+                                        {pagos.data.length === 0 ? (
                                             <TableRow>
-                                                <TableCell colSpan={5} className="py-10 text-center text-xs text-neutral-500">
+                                                <TableCell colSpan={6} className="py-10 text-center text-xs text-neutral-500">
                                                     No hay pagos en el rango seleccionado.
                                                 </TableCell>
                                             </TableRow>
                                         ) : (
-                                            pagos.map((pago) => (
+                                            pagos.data.map((pago) => (
                                                 <TableRow key={pago.id}>
                                                     <TableCell className="text-xs text-neutral-500 tabular-nums">
                                                         {pago.fecha_pago}
@@ -370,16 +388,24 @@ export default function ReportesIndex({
                                                             }
                                                         >
                                                             {pago.estado === 'auto_conciliado'
-                                                                ? 'Automatico'
+                                                                ? 'Automático'
                                                                 : pago.estado === 'asignado'
                                                                   ? 'Asignado'
                                                                   : pago.estado === 'ignorado'
                                                                     ? 'Ignorado'
-                                                                    : 'En revision'}
+                                                                    : 'En revisión'}
                                                         </Badge>
                                                     </TableCell>
                                                     <TableCell className="text-right font-semibold tabular-nums text-neutral-900">
                                                         {formatSoles(pago.monto_cents)}
+                                                    </TableCell>
+                                                    <TableCell className="text-right">
+                                                        <Button asChild size="sm" variant="outline">
+                                                            <Link href="/revision">
+                                                                <Eye className="h-3.5 w-3.5 text-blue-700" />
+                                                                {pago.estado === 'en_revision' ? 'Conciliar' : 'Ver'}
+                                                            </Link>
+                                                        </Button>
                                                     </TableCell>
                                                 </TableRow>
                                             ))
@@ -388,9 +414,10 @@ export default function ReportesIndex({
                                 </Table>
                             </CardContent>
                         </Card>
+                        <PaginationBar paginated={pagos} />
                     </TabsContent>
 
-                    <TabsContent value="deudas">
+                    <TabsContent value="deudas" className="space-y-3">
                         <Card className="overflow-hidden">
                             <CardContent className="p-0">
                                 <Table>
@@ -402,17 +429,18 @@ export default function ReportesIndex({
                                             <TableHead>Atraso</TableHead>
                                             <TableHead>Estado</TableHead>
                                             <TableHead className="text-right">Monto</TableHead>
+                                            <TableHead className="text-right">Acción</TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {deudas.length === 0 ? (
+                                        {deudas.data.length === 0 ? (
                                             <TableRow>
-                                                <TableCell colSpan={6} className="py-10 text-center text-xs text-neutral-500">
-                                                    No hay deudas con vencimiento en este periodo.
+                                                <TableCell colSpan={7} className="py-10 text-center text-xs text-neutral-500">
+                                                    No hay deudas con vencimiento en este período.
                                                 </TableCell>
                                             </TableRow>
                                         ) : (
-                                            deudas.map((deuda) => (
+                                            deudas.data.map((deuda) => (
                                                 <TableRow key={deuda.id}>
                                                     <TableCell>
                                                         <p className="font-medium text-neutral-900">{deuda.cliente_nombre}</p>
@@ -427,10 +455,10 @@ export default function ReportesIndex({
                                                     <TableCell className="text-xs tabular-nums">
                                                         {deuda.dias_atraso > 0 ? (
                                                             <span className="font-semibold text-red-600">
-                                                                {deuda.dias_atraso} dias
+                                                                {deuda.dias_atraso} días
                                                             </span>
                                                         ) : (
-                                                            <span className="text-neutral-400">Al dia</span>
+                                                            <span className="text-neutral-400">Al día</span>
                                                         )}
                                                     </TableCell>
                                                     <TableCell>
@@ -450,12 +478,20 @@ export default function ReportesIndex({
                                                                 : deuda.dias_atraso > 0
                                                                   ? 'Vencida'
                                                                   : deuda.estado === 'en_verificacion'
-                                                                    ? 'En verificacion'
+                                                                    ? 'En verificación'
                                                                     : 'Pendiente'}
                                                         </Badge>
                                                     </TableCell>
                                                     <TableCell className="text-right font-semibold tabular-nums text-neutral-900">
                                                         {formatSoles(deuda.monto_cents)}
+                                                    </TableCell>
+                                                    <TableCell className="text-right">
+                                                        <Button asChild size="sm" variant="outline">
+                                                            <Link href={`/deudas/${deuda.id}`}>
+                                                                <Eye className="h-3.5 w-3.5 text-blue-700" />
+                                                                Gestionar
+                                                            </Link>
+                                                        </Button>
                                                     </TableCell>
                                                 </TableRow>
                                             ))
@@ -464,6 +500,7 @@ export default function ReportesIndex({
                                 </Table>
                             </CardContent>
                         </Card>
+                        <PaginationBar paginated={deudas} />
                     </TabsContent>
 
                     <TabsContent value="cuentas">
@@ -503,6 +540,64 @@ export default function ReportesIndex({
                                                 </TableCell>
                                             </TableRow>
                                         ))}
+                                    </TableBody>
+                                </Table>
+                            </CardContent>
+                        </Card>
+                    </TabsContent>
+
+                    <TabsContent value="cierre">
+                        <Card className="overflow-hidden border-zinc-200 bg-white">
+                            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <CardTitle>Cierre de caja diario · {cierreDiario.fecha}</CardTitle>
+                                    <CardDescription className="tabular-nums">
+                                        Total recaudado: {formatSoles(cierreDiario.total_cents)} en{' '}
+                                        {cierreDiario.operaciones_count} operaciones (digital + caja manual)
+                                    </CardDescription>
+                                </div>
+                                <Button asChild size="sm" variant="accent">
+                                    <a href={`/reportes/exportar/cierre-diario?fecha=${cierreDiario.fecha}`}>
+                                        <Download className="h-3.5 w-3.5" />
+                                        Descargar cierre (.xlsx)
+                                    </a>
+                                </Button>
+                            </CardHeader>
+                            <CardContent className="p-0">
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead>Canal / Método</TableHead>
+                                            <TableHead>Origen</TableHead>
+                                            <TableHead className="text-right">Operaciones</TableHead>
+                                            <TableHead className="text-right">Total</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {cierreDiario.lineas.length === 0 ? (
+                                            <TableRow>
+                                                <TableCell colSpan={4} className="py-10 text-center text-xs text-zinc-500">
+                                                    No hay ingresos registrados para el {cierreDiario.fecha}.
+                                                </TableCell>
+                                            </TableRow>
+                                        ) : (
+                                            cierreDiario.lineas.map((linea, idx) => (
+                                                <TableRow key={idx}>
+                                                    <TableCell className="font-semibold text-zinc-900">
+                                                        {linea.canal}
+                                                    </TableCell>
+                                                    <TableCell>
+                                                        <Badge variant="outline">{linea.origen}</Badge>
+                                                    </TableCell>
+                                                    <TableCell className="text-right tabular-nums text-zinc-600">
+                                                        {linea.cantidad}
+                                                    </TableCell>
+                                                    <TableCell className="text-right font-bold tabular-nums text-emerald-700">
+                                                        {formatSoles(linea.total_cents)}
+                                                    </TableCell>
+                                                </TableRow>
+                                            ))
+                                        )}
                                     </TableBody>
                                 </Table>
                             </CardContent>

@@ -14,11 +14,18 @@ class ProcessAvisoCrudoJob implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 3;
+    public int $tries = 4;
+
+    public int $maxExceptions = 3;
 
     public function __construct(
         public readonly int $avisoCrudoId,
     ) {}
+
+    public function backoff(): array
+    {
+        return [10, 60, 300];
+    }
 
     public function handle(ReconciliationEngine $engine): void
     {

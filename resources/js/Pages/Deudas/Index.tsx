@@ -1,11 +1,34 @@
-import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { Download, FileSpreadsheet, Plus, Upload } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import {
+    Ban,
+    Banknote,
+    Check,
+    ChevronsUpDown,
+    Download,
+    Eye,
+    FileSpreadsheet,
+    MessageSquare,
+    Plus,
+    Search,
+    Send,
+    Upload,
+} from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
+import { CarteraNavBar } from '@/components/CarteraNavBar';
+import { PaginationBar } from '@/components/PaginationBar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+    Command,
+    CommandEmpty,
+    CommandGroup,
+    CommandInput,
+    CommandItem,
+    CommandList,
+} from '@/components/ui/command';
 import {
     Dialog,
     DialogContent,
@@ -17,13 +40,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
     Table,
     TableBody,
@@ -32,13 +49,15 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import { formatFechaCorta, formatSoles } from '@/lib/utils';
-import type { SharedProps } from '@/types';
+import { cn, formatFechaCorta, formatSoles } from '@/lib/utils';
+import type { PaginatedData, SharedProps } from '@/types';
 
 interface DeudaItem {
     id: number;
     concepto: string;
     monto_cents: number;
+    monto_pagado_cents: number;
+    saldo_pendiente_cents: number;
     vencimiento: string;
     vencida: boolean;
     estado: string;
@@ -46,6 +65,8 @@ interface DeudaItem {
     cliente_id: number;
     cliente_nombre: string;
     cliente_documento: string | null;
+    cliente_telefono: string | null;
+    cliente_saldo_favor_cents: number;
 }
 
 interface ClienteOption {
@@ -55,7 +76,7 @@ interface ClienteOption {
 }
 
 interface DeudasProps {
-    deudas: DeudaItem[];
+    deudas: PaginatedData<DeudaItem>;
     clientes: ClienteOption[];
     resumen: {
         pendiente_cents: number;
@@ -66,36 +87,43 @@ interface DeudasProps {
     };
     filters: {
         estado: string;
+        q: string;
     };
 }
 
 const filterPills = [
     { key: 'todas', label: 'Todas' },
     { key: 'pendientes', label: 'Pendientes' },
-    { key: 'en_verificacion', label: 'En verificacion' },
-    { key: 'pagadas', label: 'Pagadas' },
+    { key: 'parciales', label: 'Parciales' },
     { key: 'vencidas', label: 'Vencidas' },
+    { key: 'en_verificacion', label: 'En verificación' },
+    { key: 'pagadas', label: 'Pagadas' },
+    { key: 'anuladas', label: 'Anuladas' },
 ];
 
 function DeudaEstadoBadge({ estado, vencida }: { estado: string; vencida: boolean }) {
-    if (estado === 'pagada') {
-        return <Badge variant="success">Pagada</Badge>;
-    }
-    if (estado === 'en_verificacion') {
-        return <Badge variant="warning">En verificacion</Badge>;
-    }
-    if (vencida) {
-        return <Badge variant="destructive">Vencida</Badge>;
-    }
+    if (estado === 'pagada') return <Badge variant="success">Pagada</Badge>;
+    if (estado === 'anulada') return <Badge variant="outline">Anulada</Badge>;
+    if (estado === 'parcialmente_pagada') return <Badge variant="accent">Parcial</Badge>;
+    if (estado === 'en_verificacion') return <Badge variant="warning">En verificación</Badge>;
+    if (vencida) return <Badge variant="destructive">Vencida</Badge>;
     return <Badge variant="default">Pendiente</Badge>;
 }
 
 export default function DeudasIndex({ deudas, clientes, resumen, filters }: DeudasProps) {
     const { props } = usePage<SharedProps>();
     const importSummary = props.flash?.import_summary?.tipo === 'deudas' ? props.flash.import_summary : null;
+    const deudaRows = deudas.data;
 
     const [open, setOpen] = useState(false);
     const [importOpen, setImportOpen] = useState(false);
+    const [search, setSearch] = useState(filters.q ?? '');
+    const [selectedIds, setSelectedIds] = useState<number[]>([]);
+    const [clientePopoverOpen, setClientePopoverOpen] = useState(false);
+    const [clienteQuery, setClienteQuery] = useState('');
+    const [clienteOptions, setClienteOptions] = useState<ClienteOption[]>(clientes);
+    const [selectedCliente, setSelectedCliente] = useState<ClienteOption | null>(clientes[0] ?? null);
+    const [bulkProcessing, setBulkProcessing] = useState(false);
 
     const form = useForm({
         cliente_id: clientes[0] ? String(clientes[0].id) : '',
@@ -109,8 +137,75 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
         crear_clientes_faltantes: true,
     });
 
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            if (search !== (filters.q ?? '')) {
+                router.get('/deudas', { estado: filters.estado, q: search }, { preserveState: true, replace: true });
+            }
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [search]);
+
+    useEffect(() => {
+        if (!clientePopoverOpen) return;
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+            const params = new URLSearchParams();
+            if (clienteQuery.trim() !== '') {
+                params.set('q', clienteQuery.trim());
+            }
+
+            fetch(`/buscar/clientes?${params.toString()}`, {
+                signal: controller.signal,
+                headers: { Accept: 'application/json' },
+            })
+                .then((res) => (res.ok ? res.json() : { data: [] }))
+                .then((payload: { data?: ClienteOption[] }) => {
+                    setClienteOptions(payload.data ?? []);
+                })
+                .catch(() => {});
+        }, 180);
+
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
+    }, [clientePopoverOpen, clienteQuery]);
+
     const handleFilter = (estado: string) => {
-        router.get('/deudas', { estado }, { preserveState: true, replace: true });
+        setSelectedIds([]);
+        router.get('/deudas', { estado, q: search }, { preserveState: true, replace: true });
+    };
+
+    const toggleSelectAll = (checked: boolean) => {
+        setSelectedIds(checked ? deudaRows.map((d) => d.id) : []);
+    };
+
+    const toggleRow = (id: number) => {
+        setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+    };
+
+    const handleBulkAction = (accion: 'marcar_pagadas' | 'anular' | 'enviar_recordatorio') => {
+        if (selectedIds.length === 0) return;
+        setBulkProcessing(true);
+        router.post(
+            '/deudas/acciones-masivas',
+            { accion, deuda_ids: selectedIds, metodo: 'efectivo' },
+            {
+                preserveScroll: true,
+                onSuccess: () => setSelectedIds([]),
+                onFinish: () => setBulkProcessing(false),
+            }
+        );
+    };
+
+    const handleAnular = (deudaId: number) => {
+        router.patch(`/deudas/${deudaId}/anular`, {}, { preserveScroll: true });
+    };
+
+    const handleRecordatorio = (deudaId: number) => {
+        router.post(`/cobranza/deudas/${deudaId}/recordatorio`, { canal: 'whatsapp' }, { preserveScroll: true });
     };
 
     const handleSubmit = (event: FormEvent) => {
@@ -134,16 +229,18 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
         });
     };
 
+    const allChecked = deudaRows.length > 0 && selectedIds.length === deudaRows.length;
+
     return (
         <AppLayout
-            title="Deudas"
-            subtitle="Control de cuotas, calculo exacto y carga masiva desde Excel"
+            title="Gestor de cartera"
+            subtitle="Control de cuotas, pagos manuales en caja, acciones masivas e importación Excel"
             actions={
                 <div className="flex items-center gap-2">
                     <Dialog open={importOpen} onOpenChange={setImportOpen}>
                         <DialogTrigger asChild>
                             <Button variant="outline" size="sm">
-                                <FileSpreadsheet className="h-4 w-4 text-orange-600" />
+                                <FileSpreadsheet className="h-4 w-4 text-blue-700" />
                                 Importar Excel
                             </Button>
                         </DialogTrigger>
@@ -151,22 +248,13 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                             <DialogHeader>
                                 <DialogTitle>Importar deudas desde Excel</DialogTitle>
                                 <DialogDescription>
-                                    Carga cuotas masivamente con conversion exacta a centimos enteros.
+                                    Carga cuotas masivamente con conversión exacta a céntimos enteros.
                                 </DialogDescription>
                             </DialogHeader>
 
                             <div className="space-y-4">
-                                <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3.5 text-xs text-neutral-600 space-y-2">
-                                    <p className="font-semibold text-neutral-900">
-                                        Paso 1: Descarga la plantilla oficial
-                                    </p>
-                                    <p>
-                                        Columnas: <span className="font-mono text-neutral-800">documento_cliente</span>,{' '}
-                                        <span className="font-mono text-neutral-800">nombre_cliente</span>,{' '}
-                                        <span className="font-mono text-neutral-800">concepto</span>,{' '}
-                                        <span className="font-mono text-neutral-800">monto_soles</span> y{' '}
-                                        <span className="font-mono text-neutral-800">vencimiento</span>.
-                                    </p>
+                                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 space-y-2">
+                                    <p className="font-semibold text-slate-900">Paso 1: Descarga la plantilla oficial</p>
                                     <Button asChild size="sm" variant="outline">
                                         <a href="/deudas/plantilla">
                                             <Download className="h-3.5 w-3.5" />
@@ -182,16 +270,10 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                                             id="archivo-deudas"
                                             type="file"
                                             accept=".xlsx,.xls,.csv"
-                                            onChange={(e) =>
-                                                importForm.setData('archivo', e.target.files?.[0] ?? null)
-                                            }
+                                            onChange={(e) => importForm.setData('archivo', e.target.files?.[0] ?? null)}
                                             required
                                         />
-                                        {importForm.errors.archivo && (
-                                            <p className="text-xs text-red-600">{importForm.errors.archivo}</p>
-                                        )}
                                     </div>
-
                                     <div className="flex items-center gap-2">
                                         <Checkbox
                                             id="crear-clientes-faltantes"
@@ -200,27 +282,15 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                                                 importForm.setData('crear_clientes_faltantes', Boolean(checked))
                                             }
                                         />
-                                        <Label
-                                            htmlFor="crear-clientes-faltantes"
-                                            className="text-xs font-normal text-neutral-600 cursor-pointer"
-                                        >
-                                            Crear automaticamente clientes que aun no existan
+                                        <Label htmlFor="crear-clientes-faltantes" className="text-xs font-normal text-slate-600">
+                                            Crear automáticamente clientes que aún no existan
                                         </Label>
                                     </div>
-
                                     <DialogFooter>
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            onClick={() => setImportOpen(false)}
-                                        >
+                                        <Button type="button" variant="outline" onClick={() => setImportOpen(false)}>
                                             Cancelar
                                         </Button>
-                                        <Button
-                                            type="submit"
-                                            variant="accent"
-                                            disabled={importForm.processing || !importForm.data.archivo}
-                                        >
+                                        <Button type="submit" variant="accent" disabled={importForm.processing || !importForm.data.archivo}>
                                             <Upload className="h-4 w-4" />
                                             {importForm.processing ? 'Importando...' : 'Importar deudas'}
                                         </Button>
@@ -241,30 +311,74 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                             <DialogHeader>
                                 <DialogTitle>Registrar nueva deuda</DialogTitle>
                                 <DialogDescription>
-                                    El monto en soles se almacena con precision exacta en centimos.
+                                    El monto en soles se almacena con precisión exacta en céntimos.
                                 </DialogDescription>
                             </DialogHeader>
                             <form onSubmit={handleSubmit} className="space-y-4">
                                 <div className="space-y-1.5">
                                     <Label>Cliente</Label>
-                                    <Select
-                                        value={form.data.cliente_id}
-                                        onValueChange={(value) => form.setData('cliente_id', value)}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue placeholder="Selecciona un cliente" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {clientes.map((cliente) => (
-                                                <SelectItem key={cliente.id} value={String(cliente.id)}>
-                                                    {cliente.nombre_completo}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    {form.errors.cliente_id && (
-                                        <p className="text-xs text-red-600">{form.errors.cliente_id}</p>
-                                    )}
+                                    <Popover open={clientePopoverOpen} onOpenChange={setClientePopoverOpen}>
+                                        <PopoverTrigger asChild>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                role="combobox"
+                                                aria-expanded={clientePopoverOpen}
+                                                className="h-10 w-full justify-between font-normal"
+                                            >
+                                                <span className="truncate">
+                                                    {selectedCliente
+                                                        ? `${selectedCliente.nombre_completo}${selectedCliente.documento ? ` (DNI ${selectedCliente.documento})` : ''}`
+                                                        : 'Buscar cliente por nombre o DNI...'}
+                                                </span>
+                                                <ChevronsUpDown className="h-4 w-4 shrink-0 text-slate-400" />
+                                            </Button>
+                                        </PopoverTrigger>
+                                        <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0">
+                                            <Command shouldFilter={false}>
+                                                <CommandInput
+                                                    placeholder="Buscar cliente por nombre, DNI o alias..."
+                                                    value={clienteQuery}
+                                                    onValueChange={setClienteQuery}
+                                                />
+                                                <CommandList>
+                                                    <CommandEmpty>No se encontraron clientes.</CommandEmpty>
+                                                    <CommandGroup>
+                                                        {clienteOptions.map((cliente) => (
+                                                            <CommandItem
+                                                                key={cliente.id}
+                                                                value={String(cliente.id)}
+                                                                onSelect={() => {
+                                                                    setSelectedCliente(cliente);
+                                                                    form.setData('cliente_id', String(cliente.id));
+                                                                    setClientePopoverOpen(false);
+                                                                }}
+                                                            >
+                                                                <Check
+                                                                    className={cn(
+                                                                        'mr-2 h-4 w-4 text-blue-700',
+                                                                        form.data.cliente_id === String(cliente.id)
+                                                                            ? 'opacity-100'
+                                                                            : 'opacity-0'
+                                                                    )}
+                                                                />
+                                                                <div className="min-w-0">
+                                                                    <p className="truncate font-medium text-slate-900">
+                                                                        {cliente.nombre_completo}
+                                                                    </p>
+                                                                    {cliente.documento && (
+                                                                        <p className="text-xs text-slate-500 tabular-nums">
+                                                                            DNI {cliente.documento}
+                                                                        </p>
+                                                                    )}
+                                                                </div>
+                                                            </CommandItem>
+                                                        ))}
+                                                    </CommandGroup>
+                                                </CommandList>
+                                            </Command>
+                                        </PopoverContent>
+                                    </Popover>
                                 </div>
 
                                 <div className="space-y-1.5">
@@ -276,9 +390,6 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                                         onChange={(e) => form.setData('concepto', e.target.value)}
                                         required
                                     />
-                                    {form.errors.concepto && (
-                                        <p className="text-xs text-red-600">{form.errors.concepto}</p>
-                                    )}
                                 </div>
 
                                 <div className="grid gap-4 sm:grid-cols-2">
@@ -292,11 +403,7 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                                             onChange={(e) => form.setData('monto_soles', e.target.value)}
                                             required
                                         />
-                                        {form.errors.monto_soles && (
-                                            <p className="text-xs text-red-600">{form.errors.monto_soles}</p>
-                                        )}
                                     </div>
-
                                     <div className="space-y-1.5">
                                         <Label htmlFor="vencimiento">Fecha de vencimiento</Label>
                                         <Input
@@ -306,9 +413,6 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                                             onChange={(e) => form.setData('vencimiento', e.target.value)}
                                             required
                                         />
-                                        {form.errors.vencimiento && (
-                                            <p className="text-xs text-red-600">{form.errors.vencimiento}</p>
-                                        )}
                                     </div>
                                 </div>
 
@@ -326,165 +430,256 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                 </div>
             }
         >
-            <Head title="Deudas" />
+            <Head title="Gestor de cartera" />
+
+            <CarteraNavBar />
 
             <div className="space-y-4">
                 {importSummary && (
-                    <Card className="border-orange-200 bg-orange-50/50">
-                        <CardContent className="space-y-2 p-4 text-xs">
-                            <p className="font-semibold text-neutral-900">
-                                Resultado de la carga masiva de deudas
-                            </p>
-                            <p className="text-neutral-700 tabular-nums">
-                                Deudas creadas: {importSummary.creadas ?? 0} · Monto total cargado:{' '}
+                    <Card className="border-blue-200 bg-blue-50/50">
+                        <CardContent className="space-y-1.5 p-4 text-xs">
+                            <p className="font-semibold text-slate-900">Resultado de la carga masiva</p>
+                            <p className="text-slate-700 tabular-nums">
+                                Deudas creadas: {importSummary.creadas ?? 0} · Monto:{' '}
                                 {formatSoles(importSummary.monto_total_cents)} · Clientes creados:{' '}
                                 {importSummary.clientes_creados ?? 0}
                             </p>
-                            {importSummary.errores.length > 0 && (
-                                <ul className="list-disc space-y-0.5 pl-4 text-red-700">
-                                    {importSummary.errores.map((err, idx) => (
-                                        <li key={idx}>{err}</li>
-                                    ))}
-                                </ul>
-                            )}
                         </CardContent>
                     </Card>
                 )}
 
-                <section className="grid grid-cols-2 divide-x divide-neutral-200/80 overflow-hidden rounded-xl border border-neutral-200/90 bg-white lg:grid-cols-4">
+                <section className="grid grid-cols-2 divide-x divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white lg:grid-cols-4">
                     <div className="p-4">
-                        <p className="text-xs text-neutral-500">Pendiente total</p>
-                        <p className="mt-1 text-lg font-bold tabular-nums text-neutral-900">
+                        <p className="text-xs text-slate-500">Pendiente total</p>
+                        <p className="mt-1 text-lg font-bold tabular-nums text-slate-900">
                             {formatSoles(resumen.pendiente_cents)}
                         </p>
                     </div>
                     <div className="p-4">
-                        <p className="text-xs text-neutral-500">Vencido</p>
+                        <p className="text-xs text-slate-500">Cartera vencida</p>
                         <p className="mt-1 text-lg font-bold tabular-nums text-red-600">
                             {formatSoles(resumen.vencido_cents)}
                         </p>
                     </div>
-                    <div className="border-t border-neutral-200/80 p-4 lg:border-t-0">
-                        <p className="text-xs text-neutral-500">Cobrado</p>
+                    <div className="border-t border-slate-200 p-4 lg:border-t-0">
+                        <p className="text-xs text-slate-500">Cobrado</p>
                         <p className="mt-1 text-lg font-bold tabular-nums text-emerald-700">
                             {formatSoles(resumen.pagado_cents)}
                         </p>
                     </div>
-                    <div className="border-t border-neutral-200/80 p-4 lg:border-t-0">
-                        <p className="text-xs text-neutral-500 tabular-nums">
+                    <div className="border-t border-slate-200 p-4 lg:border-t-0">
+                        <p className="text-xs text-slate-500 tabular-nums">
                             En vista ({resumen.filtrado_count})
                         </p>
-                        <p className="mt-1 text-lg font-bold tabular-nums text-orange-600">
+                        <p className="mt-1 text-lg font-bold tabular-nums text-blue-700">
                             {formatSoles(resumen.filtrado_cents)}
                         </p>
                     </div>
                 </section>
 
-                <div className="flex flex-wrap gap-2">
-                    {filterPills.map((pill) => (
-                        <Button
-                            key={pill.key}
-                            size="sm"
-                            variant={filters.estado === pill.key ? 'accent' : 'outline'}
-                            onClick={() => handleFilter(pill.key)}
-                        >
-                            {pill.label}
-                        </Button>
-                    ))}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap gap-1.5">
+                        {filterPills.map((pill) => (
+                            <Button
+                                key={pill.key}
+                                size="sm"
+                                variant={filters.estado === pill.key ? 'accent' : 'outline'}
+                                onClick={() => handleFilter(pill.key)}
+                            >
+                                {pill.label}
+                            </Button>
+                        ))}
+                    </div>
+
+                    <div className="relative w-full sm:w-72">
+                        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                        <Input
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            placeholder="Buscar cliente, DNI o concepto..."
+                            className="h-9 bg-white pl-9 text-xs"
+                        />
+                    </div>
                 </div>
 
-                <Card className="hidden overflow-hidden md:block">
+                <Card className="overflow-hidden border-slate-200 bg-white">
                     <CardContent className="p-0">
                         <Table>
                             <TableHeader>
                                 <TableRow>
+                                    <TableHead className="w-10">
+                                        <Checkbox
+                                            checked={allChecked}
+                                            onCheckedChange={(c) => toggleSelectAll(Boolean(c))}
+                                            aria-label="Seleccionar todas las deudas"
+                                        />
+                                    </TableHead>
                                     <TableHead>Cliente</TableHead>
                                     <TableHead>Concepto</TableHead>
                                     <TableHead>Vencimiento</TableHead>
                                     <TableHead>Estado</TableHead>
-                                    <TableHead className="text-right">Monto</TableHead>
+                                    <TableHead className="text-right">Monto / Saldo</TableHead>
+                                    <TableHead className="text-right">Acción</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {deudas.length === 0 ? (
+                                {deudaRows.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={5} className="py-10 text-center text-neutral-500">
+                                        <TableCell colSpan={7} className="py-10 text-center text-slate-500">
                                             No hay deudas para el filtro seleccionado.
                                         </TableCell>
                                     </TableRow>
                                 ) : (
-                                    deudas.map((deuda) => (
-                                        <TableRow key={deuda.id}>
-                                            <TableCell>
-                                                <p className="font-semibold text-neutral-900">
-                                                    {deuda.cliente_nombre}
-                                                </p>
-                                                {deuda.cliente_documento && (
-                                                    <p className="text-xs text-neutral-500 tabular-nums">
-                                                        DNI {deuda.cliente_documento}
-                                                    </p>
-                                                )}
-                                            </TableCell>
-                                            <TableCell>{deuda.concepto}</TableCell>
-                                            <TableCell
-                                                className={`tabular-nums ${
-                                                    deuda.vencida ? 'font-semibold text-red-600' : 'text-neutral-600'
-                                                }`}
+                                    deudaRows.map((deuda) => {
+                                        const isOpen =
+                                            deuda.estado === 'pendiente' ||
+                                            deuda.estado === 'parcialmente_pagada' ||
+                                            deuda.estado === 'en_verificacion';
+                                        const checked = selectedIds.includes(deuda.id);
+                                        return (
+                                            <TableRow
+                                                key={deuda.id}
+                                                className={checked ? 'bg-blue-50/50' : ''}
                                             >
-                                                {formatFechaCorta(deuda.vencimiento)}
-                                            </TableCell>
-                                            <TableCell>
-                                                <DeudaEstadoBadge estado={deuda.estado} vencida={deuda.vencida} />
-                                            </TableCell>
-                                            <TableCell className="text-right font-bold tabular-nums text-neutral-900">
-                                                {formatSoles(deuda.monto_cents)}
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
+                                                <TableCell>
+                                                    <Checkbox
+                                                        checked={checked}
+                                                        onCheckedChange={() => toggleRow(deuda.id)}
+                                                        aria-label={`Seleccionar deuda ${deuda.id}`}
+                                                    />
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Link
+                                                        href={`/clientes/${deuda.cliente_id}`}
+                                                        className="font-semibold text-slate-900 hover:text-blue-700"
+                                                    >
+                                                        {deuda.cliente_nombre}
+                                                    </Link>
+                                                    {deuda.cliente_documento && (
+                                                        <p className="text-xs text-slate-500 tabular-nums">
+                                                            DNI {deuda.cliente_documento}
+                                                        </p>
+                                                    )}
+                                                </TableCell>
+                                                <TableCell>{deuda.concepto}</TableCell>
+                                                <TableCell
+                                                    className={`tabular-nums ${
+                                                        deuda.vencida ? 'font-semibold text-red-600' : 'text-slate-600'
+                                                    }`}
+                                                >
+                                                    {formatFechaCorta(deuda.vencimiento)}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <DeudaEstadoBadge estado={deuda.estado} vencida={deuda.vencida} />
+                                                </TableCell>
+                                                <TableCell className="text-right font-bold tabular-nums text-slate-900">
+                                                    <p>{formatSoles(deuda.monto_cents)}</p>
+                                                    {deuda.estado === 'parcialmente_pagada' && (
+                                                        <p className="text-[11px] font-medium text-blue-700">
+                                                            Saldo {formatSoles(deuda.saldo_pendiente_cents)}
+                                                        </p>
+                                                    )}
+                                                </TableCell>
+                                                <TableCell className="text-right">
+                                                    <div className="flex items-center justify-end gap-1">
+                                                        <Button asChild size="sm" variant="outline">
+                                                            <Link href={`/deudas/${deuda.id}`}>
+                                                                {isOpen ? (
+                                                                    <>
+                                                                        <Banknote className="h-3.5 w-3.5 text-emerald-600" />
+                                                                        Cobrar
+                                                                    </>
+                                                                ) : (
+                                                                    <>
+                                                                        <Eye className="h-3.5 w-3.5 text-blue-700" />
+                                                                        Detalle
+                                                                    </>
+                                                                )}
+                                                            </Link>
+                                                        </Button>
+                                                        {isOpen && (
+                                                            <>
+                                                                <Button
+                                                                    type="button"
+                                                                    size="icon"
+                                                                    variant="ghost"
+                                                                    className="h-8 w-8"
+                                                                    onClick={() => handleRecordatorio(deuda.id)}
+                                                                    aria-label="Enviar recordatorio"
+                                                                >
+                                                                    <Send className="h-3.5 w-3.5 text-blue-700" />
+                                                                </Button>
+                                                                <Button
+                                                                    type="button"
+                                                                    size="icon"
+                                                                    variant="ghost"
+                                                                    className="h-8 w-8"
+                                                                    onClick={() => handleAnular(deuda.id)}
+                                                                    aria-label="Anular deuda"
+                                                                >
+                                                                    <Ban className="h-3.5 w-3.5 text-red-600" />
+                                                                </Button>
+                                                            </>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })
                                 )}
                             </TableBody>
                         </Table>
                     </CardContent>
                 </Card>
 
-                <div className="space-y-3 md:hidden">
-                    {deudas.length === 0 ? (
-                        <Card>
-                            <CardContent className="py-8 text-center text-sm text-neutral-500">
-                                No hay deudas para el filtro seleccionado.
-                            </CardContent>
-                        </Card>
-                    ) : (
-                        deudas.map((deuda) => (
-                            <Card key={deuda.id}>
-                                <CardContent className="space-y-2 p-4">
-                                    <div className="flex items-start justify-between gap-2">
-                                        <div>
-                                            <p className="font-semibold text-neutral-900">
-                                                {deuda.cliente_nombre}
-                                            </p>
-                                            <p className="text-xs text-neutral-500">{deuda.concepto}</p>
-                                        </div>
-                                        <span className="text-base font-bold tabular-nums text-neutral-900">
-                                            {formatSoles(deuda.monto_cents)}
-                                        </span>
-                                    </div>
-                                    <div className="flex items-center justify-between pt-1">
-                                        <span
-                                            className={`text-xs tabular-nums ${
-                                                deuda.vencida ? 'font-semibold text-red-600' : 'text-neutral-500'
-                                            }`}
-                                        >
-                                            Vence {formatFechaCorta(deuda.vencimiento)}
-                                        </span>
-                                        <DeudaEstadoBadge estado={deuda.estado} vencida={deuda.vencida} />
-                                    </div>
-                                </CardContent>
-                            </Card>
-                        ))
-                    )}
-                </div>
+                <PaginationBar paginated={deudas} />
             </div>
+
+            {selectedIds.length > 0 && (
+                <div className="fixed bottom-16 left-1/2 z-40 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs text-white shadow-xl lg:bottom-6">
+                    <span className="font-semibold tabular-nums">
+                        {selectedIds.length} seleccionadas
+                    </span>
+                    <span className="h-4 w-px bg-slate-700" />
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="accent"
+                        disabled={bulkProcessing}
+                        onClick={() => handleBulkAction('marcar_pagadas')}
+                    >
+                        <Banknote className="h-3.5 w-3.5" />
+                        Marcar pagadas
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={bulkProcessing}
+                        onClick={() => handleBulkAction('enviar_recordatorio')}
+                    >
+                        <MessageSquare className="h-3.5 w-3.5" />
+                        Enviar recordatorio
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={bulkProcessing}
+                        onClick={() => handleBulkAction('anular')}
+                    >
+                        <Ban className="h-3.5 w-3.5" />
+                        Anular
+                    </Button>
+                    <button
+                        type="button"
+                        onClick={() => setSelectedIds([])}
+                        className="ml-1 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                        Limpiar
+                    </button>
+                </div>
+            )}
         </AppLayout>
     );
 }

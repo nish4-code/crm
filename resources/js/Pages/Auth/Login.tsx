@@ -1,13 +1,14 @@
 import { Head, useForm } from '@inertiajs/react';
-import { Wallet } from 'lucide-react';
-import type { FormEvent } from 'react';
+import { CheckCircle2, Eye, EyeOff, Lock, ShieldCheck, Wallet, Zap } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
 export default function Login() {
+    const [showPassword, setShowPassword] = useState(false);
+
     const { data, setData, post, processing, errors } = useForm({
         email: 'admin@fibranorte.pe',
         password: 'password',
@@ -20,76 +21,158 @@ export default function Login() {
     };
 
     return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-[#f8f8f7] px-4 py-10">
-            <Head title="Iniciar sesion" />
+        <div className="grid min-h-screen lg:grid-cols-2">
+            <Head title="Kobra · Iniciar sesión" />
 
-            <div className="mb-6 flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-600 text-white">
-                    <Wallet className="h-5 w-5" />
+            <div className="relative hidden flex-col justify-between overflow-hidden bg-[#111315] p-12 text-zinc-100 lg:flex">
+                <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm">
+                        <Wallet className="h-5 w-5" />
+                    </div>
+                    <div>
+                        <p className="text-lg font-bold tracking-tight text-white">Kobra</p>
+                        <p className="text-xs text-zinc-400">Gestión de cobranzas y tesorería</p>
+                    </div>
                 </div>
-                <span className="text-lg font-bold tracking-tight text-neutral-900">
-                    Cobros
-                </span>
+
+                <div className="max-w-md space-y-6">
+                    <div className="space-y-3">
+                        <h1 className="text-3xl font-bold leading-tight tracking-tight text-white">
+                            Control total de tus cobranzas sin perder un solo pago.
+                        </h1>
+                        <p className="text-sm leading-relaxed text-slate-400">
+                            Concilia pagos de Yape, Plin y bancos en segundos, gestiona cuotas parciales y
+                            supervisa tu cartera vencida desde un solo espacio operativo.
+                        </p>
+                    </div>
+
+                    <div className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
+                        <div className="flex items-start gap-3">
+                            <Zap className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                            <div>
+                                <p className="text-xs font-semibold text-white">Conciliación automática exacta</p>
+                                <p className="text-xs text-zinc-400">
+                                    Cero falsos positivos con precisión monetaria en céntimos enteros.
+                                </p>
+                            </div>
+                        </div>
+                        <div className="flex items-start gap-3">
+                            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                            <div>
+                                <p className="text-xs font-semibold text-white">Libro mayor N:M y cobranza activa</p>
+                                <p className="text-xs text-zinc-400">
+                                    Abonos parciales, pagos múltiples, saldo a favor y envío directo por WhatsApp.
+                                </p>
+                            </div>
+                        </div>
+                        <div className="flex items-start gap-3">
+                            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                            <div>
+                                <p className="text-xs font-semibold text-white">Aislamiento multiempresa</p>
+                                <p className="text-xs text-zinc-400">
+                                    Auditoría completa de movimientos, roles de equipo y webhooks firmados.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                    <span>Kobra Plataforma Operativa</span>
+                    <span className="inline-flex items-center gap-1.5">
+                        <Lock className="h-3.5 w-3.5" />
+                        Acceso cifrado por empresa
+                    </span>
+                </div>
             </div>
 
-            <Card className="w-full max-w-sm border-neutral-200 bg-white shadow-xs">
-                <CardHeader className="space-y-1 pb-4">
-                    <CardTitle className="text-lg font-semibold text-neutral-900">
-                        Iniciar sesion
-                    </CardTitle>
-                    <CardDescription>
-                        Ingresa a tu panel de conciliacion de cobranzas
-                    </CardDescription>
-                </CardHeader>
+            <div className="flex flex-col items-center justify-center bg-white px-6 py-12 sm:px-12">
+                <div className="w-full max-w-sm space-y-8">
+                    <div className="flex items-center gap-2.5 lg:hidden">
+                        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white">
+                            <Wallet className="h-5 w-5" />
+                        </div>
+                        <span className="text-lg font-bold tracking-tight text-zinc-900">Kobra</span>
+                    </div>
 
-                <CardContent>
-                    <form onSubmit={handleSubmit} className="space-y-4">
+                    <div className="space-y-1.5">
+                        <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+                            Iniciar sesión
+                        </h2>
+                        <p className="text-sm text-slate-500">
+                            Ingresa tus credenciales para acceder al centro de mando.
+                        </p>
+                    </div>
+
+                    <form onSubmit={handleSubmit} className="space-y-5">
                         <div className="space-y-1.5">
-                            <Label htmlFor="email">Correo electronico</Label>
+                            <Label htmlFor="email">Correo electrónico</Label>
                             <Input
                                 id="email"
                                 type="email"
                                 value={data.email}
                                 onChange={(e) => setData('email', e.target.value)}
+                                className="h-10"
                                 required
                                 autoFocus
                             />
                             {errors.email && (
-                                <p className="text-xs text-red-600">{errors.email}</p>
+                                <p className="text-xs font-medium text-red-600">{errors.email}</p>
                             )}
                         </div>
 
                         <div className="space-y-1.5">
-                            <Label htmlFor="password">Contrasena</Label>
-                            <Input
-                                id="password"
-                                type="password"
-                                value={data.password}
-                                onChange={(e) => setData('password', e.target.value)}
-                                required
-                            />
+                            <Label htmlFor="password">Contraseña</Label>
+                            <div className="relative">
+                                <Input
+                                    id="password"
+                                    type={showPassword ? 'text' : 'password'}
+                                    value={data.password}
+                                    onChange={(e) => setData('password', e.target.value)}
+                                    className="h-10 pr-10"
+                                    required
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => setShowPassword((prev) => !prev)}
+                                    className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-700 cursor-pointer"
+                                    aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                                >
+                                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                </button>
+                            </div>
                             {errors.password && (
-                                <p className="text-xs text-red-600">{errors.password}</p>
+                                <p className="text-xs font-medium text-red-600">{errors.password}</p>
                             )}
                         </div>
 
-                        <div className="flex items-center gap-2">
-                            <Checkbox
-                                id="remember"
-                                checked={data.remember}
-                                onCheckedChange={(checked) => setData('remember', Boolean(checked))}
-                            />
-                            <Label htmlFor="remember" className="font-normal text-neutral-600 cursor-pointer">
-                                Mantener sesion iniciada
-                            </Label>
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                                <Checkbox
+                                    id="remember"
+                                    checked={data.remember}
+                                    onCheckedChange={(checked) => setData('remember', Boolean(checked))}
+                                />
+                                <Label
+                                    htmlFor="remember"
+                                    className="text-xs font-normal text-slate-600 cursor-pointer"
+                                >
+                                    Mantener sesión iniciada
+                                </Label>
+                            </div>
                         </div>
 
-                        <Button type="submit" variant="accent" className="w-full" disabled={processing}>
-                            {processing ? 'Ingresando...' : 'Continuar'}
+                        <Button
+                            type="submit"
+                            variant="accent"
+                            className="h-10 w-full text-sm"
+                            disabled={processing}
+                        >
+                            {processing ? 'Ingresando...' : 'Ingresar al panel'}
                         </Button>
                     </form>
-                </CardContent>
-            </Card>
+                </div>
+            </div>
         </div>
     );
 }

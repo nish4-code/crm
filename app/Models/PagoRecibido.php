@@ -23,6 +23,8 @@ class PagoRecibido extends Model
         'pagador_raw',
         'pagador_normalizado',
         'monto_cents',
+        'monto_aplicado_cents',
+        'monto_disponible_cents',
         'codigo_seguridad',
         'fecha_pago',
         'estado',
@@ -32,10 +34,24 @@ class PagoRecibido extends Model
         'resuelto_at',
     ];
 
+    protected static function booted(): void
+    {
+        static::creating(function (PagoRecibido $pago): void {
+            if ($pago->monto_aplicado_cents === null) {
+                $pago->monto_aplicado_cents = 0;
+            }
+            if ($pago->monto_disponible_cents === null) {
+                $pago->monto_disponible_cents = max(0, (int) ($pago->monto_cents ?? 0) - (int) $pago->monto_aplicado_cents);
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return [
             'monto_cents' => 'integer',
+            'monto_aplicado_cents' => 'integer',
+            'monto_disponible_cents' => 'integer',
             'fecha_pago' => 'datetime',
             'estado' => PagoEstado::class,
             'motivo_revision' => MotivoRevision::class,
@@ -71,5 +87,10 @@ class PagoRecibido extends Model
     public function historial(): HasMany
     {
         return $this->hasMany(ConciliacionHistorial::class, 'pago_recibido_id');
+    }
+
+    public function aplicaciones(): HasMany
+    {
+        return $this->hasMany(PagoAplicacion::class, 'pago_recibido_id');
     }
 }

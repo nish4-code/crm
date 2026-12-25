@@ -13,9 +13,13 @@ use App\Models\ClienteAlias;
 use App\Models\ConciliacionHistorial;
 use App\Models\CuentaReceptora;
 use App\Models\Deuda;
+use App\Models\PagoAplicacion;
 use App\Models\PagoRecibido;
+use App\Services\Notifications\PaymentAlertService;
 use App\Services\Parsers\ParserResolver;
+use App\Support\MoneyParser;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -24,11 +28,12 @@ final class ReconciliationEngine
     public function __construct(
         private readonly ParserResolver $parserResolver,
         private readonly AliasNormalizer $normalizer,
+        private readonly PaymentAlertService $alertService,
     ) {}
 
     public function processAviso(AvisoCrudo $aviso): ReconciliationResult
     {
-        return DB::transaction(function () use ($aviso): ReconciliationResult {
+        $result = DB::transaction(function () use ($aviso): ReconciliationResult {
             $cuenta = $aviso->cuentaReceptora;
             $proveedor = $cuenta?->proveedor ?? 'yape';
             $parser = $this->parserResolver->resolve($proveedor);
@@ -172,6 +177,8 @@ final class ReconciliationEngine
                     'pagador_raw' => $parsed->pagadorRaw,
                     'pagador_normalizado' => $parsed->pagadorNormalizado,
                     'monto_cents' => $parsed->montoCents,
+                    'monto_aplicado_cents' => $parsed->montoCents,
+                    'monto_disponible_cents' => 0,
                     'codigo_seguridad' => $parsed->codigoSeguridad,
                     'fecha_pago' => $fechaPago,
                     'estado' => PagoEstado::AutoConciliado,
@@ -182,10 +189,23 @@ final class ReconciliationEngine
 
                 $deuda->forceFill([
                     'estado' => DeudaEstado::Pagada,
+                    'monto_pagado_cents' => $deuda->monto_cents,
+                    'saldo_pendiente_cents' => 0,
                     'pago_asignado_id' => $pago->id,
                     'empate_pago_id' => null,
                     'pagada_at' => $pago->fecha_pago,
                 ])->save();
+
+                PagoAplicacion::query()->create([
+                    'empresa_id' => $aviso->empresa_id,
+                    'pago_recibido_id' => $pago->id,
+                    'deuda_id' => $deuda->id,
+                    'cliente_id' => $deuda->cliente_id,
+                    'monto_aplicado_cents' => $parsed->montoCents,
+                    'tipo' => 'aplicacion',
+                    'usuario_id' => null,
+                    'notas' => 'Auto conciliacion exacta.',
+                ]);
 
                 ConciliacionHistorial::query()->create([
                     'empresa_id' => $aviso->empresa_id,
@@ -277,6 +297,24 @@ final class ReconciliationEngine
 
             return new ReconciliationResult($pago, PagoEstado::EnRevision, MotivoRevision::MontoDistinto);
         });
+
+        if ($result->estado === PagoEstado::AutoConciliado) {
+            $this->alertService->notifyPaymentEvent($aviso->empresa_id, 'pago.auto_conciliado', [
+                'monto' => MoneyParser::formatCents((int) ($result->pago->monto_cents ?? 0)),
+                'pagador' => $result->pago->pagador_raw ?? 'Sin identificar',
+                'canal' => ucfirst($result->pago->proveedor),
+                'concepto' => $result->pago->deuda?->concepto ?? 'Auto-conciliado',
+            ]);
+        } elseif ($result->estado === PagoEstado::EnRevision) {
+            $this->alertService->notifyPaymentEvent($aviso->empresa_id, 'pago.en_revision', [
+                'monto' => MoneyParser::formatCents((int) ($result->pago->monto_cents ?? 0)),
+                'pagador' => $result->pago->pagador_raw ?? 'Sin identificar',
+                'canal' => ucfirst($result->pago->proveedor),
+                'concepto' => 'Requiere revisión manual ('.($result->motivoRevision?->value ?? 'pendiente').')',
+            ]);
+        }
+
+        return $result;
     }
 
     private function isOwnAccountTransfer(int $empresaId, ?string $pagadorNormalizado): bool
@@ -285,19 +323,29 @@ final class ReconciliationEngine
             return false;
         }
 
-        $aliases = CuentaReceptora::query()
-            ->where('empresa_id', $empresaId)
-            ->where('activo', true)
-            ->whereNotNull('titular_alias_propio')
-            ->pluck('titular_alias_propio');
+        $normalizedAliases = Cache::remember(
+            "empresa:{$empresaId}:own_aliases",
+            now()->addMinutes(5),
+            function () use ($empresaId): array {
+                $aliases = CuentaReceptora::query()
+                    ->where('empresa_id', $empresaId)
+                    ->where('activo', true)
+                    ->whereNotNull('titular_alias_propio')
+                    ->pluck('titular_alias_propio');
 
-        foreach ($aliases as $aliasPropio) {
-            if ($this->normalizer->normalize($aliasPropio) === $pagadorNormalizado) {
-                return true;
+                $result = [];
+                foreach ($aliases as $aliasPropio) {
+                    $normalized = $this->normalizer->normalize($aliasPropio);
+                    if ($normalized !== null) {
+                        $result[] = $normalized;
+                    }
+                }
+
+                return array_values(array_unique($result));
             }
-        }
+        );
 
-        return false;
+        return in_array($pagadorNormalizado, $normalizedAliases, true);
     }
 
     private function resolveFechaPago(AvisoCrudo $aviso): CarbonImmutable

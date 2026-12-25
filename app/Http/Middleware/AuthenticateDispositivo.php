@@ -6,6 +6,7 @@ use App\Models\Dispositivo;
 use App\Support\EmpresaContext;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\Response;
 
 final class AuthenticateDispositivo
@@ -21,16 +22,20 @@ final class AuthenticateDispositivo
         $hash = hash('sha256', $token);
 
         $dispositivo = Dispositivo::withoutGlobalScope('empresa')
-            ->with('cuentaReceptora')
+            ->with(['cuentaReceptora', 'empresa'])
             ->where('api_key_hash', $hash)
             ->where('activo', true)
             ->first();
 
-        if ($dispositivo === null || ! $dispositivo->cuentaReceptora?->activo) {
+        if ($dispositivo === null || ! $dispositivo->cuentaReceptora?->activo || ! $dispositivo->empresa?->activo) {
             return response()->json(['message' => 'Dispositivo no autorizado o inactivo.'], 401);
         }
 
-        $dispositivo->forceFill(['ultimo_ping_at' => now()])->save();
+        if (Cache::add('dispositivo:ping:'.$dispositivo->id, true, now()->addSeconds(60))) {
+            Dispositivo::withoutGlobalScope('empresa')
+                ->whereKey($dispositivo->id)
+                ->update(['ultimo_ping_at' => now()]);
+        }
 
         EmpresaContext::set($dispositivo->empresa_id);
         $request->attributes->set('dispositivo', $dispositivo);

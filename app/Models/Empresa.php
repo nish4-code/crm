@@ -12,6 +12,10 @@ class Empresa extends Model
     protected $fillable = [
         'nombre',
         'slug',
+        'ruc',
+        'plan_saas',
+        'limite_dispositivos',
+        'limite_clientes',
         'activo',
     ];
 
@@ -19,6 +23,8 @@ class Empresa extends Model
     {
         return [
             'activo' => 'boolean',
+            'limite_dispositivos' => 'integer',
+            'limite_clientes' => 'integer',
         ];
     }
 

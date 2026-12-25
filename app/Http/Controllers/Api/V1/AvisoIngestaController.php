@@ -34,36 +34,36 @@ class AvisoIngestaController extends Controller
             $timestampDispositivo,
         ]));
 
-        $existing = AvisoCrudo::query()
-            ->where('empresa_id', $dispositivo->empresa_id)
-            ->where('hash_dedupe', $hashDedupe)
-            ->first();
-
-        if ($existing !== null) {
-            return response()->json([
-                'status' => 'duplicate_ignored',
-                'aviso_id' => $existing->id,
-            ], 200);
-        }
-
-        $aviso = AvisoCrudo::query()->create([
+        $inserted = AvisoCrudo::query()->insertOrIgnore([
             'empresa_id' => $dispositivo->empresa_id,
             'dispositivo_id' => $dispositivo->id,
             'cuenta_receptora_id' => $dispositivo->cuenta_receptora_id,
             'app_origen' => $appOrigen,
             'titulo_raw' => $titulo,
             'cuerpo_raw' => $cuerpo,
-            'payload_raw' => $validated,
+            'payload_raw' => json_encode($validated, JSON_THROW_ON_ERROR),
             'hash_dedupe' => $hashDedupe,
-            'estado_proceso' => AvisoEstado::Recibido,
+            'estado_proceso' => AvisoEstado::Recibido->value,
             'recibido_at' => now(),
         ]);
 
-        ProcessAvisoCrudoJob::dispatch($aviso->id)->onQueue('reconciliation');
+        $avisoId = (int) AvisoCrudo::query()
+            ->where('empresa_id', $dispositivo->empresa_id)
+            ->where('hash_dedupe', $hashDedupe)
+            ->value('id');
+
+        if ($inserted === 0) {
+            return response()->json([
+                'status' => 'duplicate_ignored',
+                'aviso_id' => $avisoId,
+            ], 200);
+        }
+
+        ProcessAvisoCrudoJob::dispatch($avisoId)->onQueue('reconciliation');
 
         return response()->json([
             'status' => 'queued',
-            'aviso_id' => $aviso->id,
+            'aviso_id' => $avisoId,
         ], 202);
     }
 }

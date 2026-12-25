@@ -3,8 +3,21 @@ export interface AuthUser {
     name: string;
     email: string;
     rol: string;
+    densidad_tabla?: 'comoda' | 'compacta';
     empresa_id: number;
     empresa_nombre: string | null;
+}
+
+export interface PaginatedData<T> {
+    data: T[];
+    current_page: number;
+    last_page: number;
+    per_page: number;
+    total: number;
+    from: number | null;
+    to: number | null;
+    prev_page_url: string | null;
+    next_page_url: string | null;
 }
 
 export interface ImportSummary {

@@ -52,4 +52,12 @@ class ReporteController extends Controller
 
         return $this->reportService->exportDeudasExcel($desde, $hasta);
     }
+
+    public function exportCierreDiario(Request $request): StreamedResponse
+    {
+        $now = CarbonImmutable::now('America/Lima');
+        $fecha = $request->string('fecha')->toString() ?: $now->format('Y-m-d');
+
+        return $this->reportService->exportCierreDiarioExcel($fecha);
+    }
 }
