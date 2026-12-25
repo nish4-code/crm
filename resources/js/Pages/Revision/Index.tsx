@@ -40,13 +40,13 @@ import {
 import type { PaginatedData } from '@/types';
 
 interface DeudaCandidata {
-    id: number;
+    id: string;
     concepto: string;
     monto_cents: number;
     saldo_pendiente_cents?: number;
     vencimiento: string;
     estado?: string;
-    cliente_id: number;
+    cliente_id: string;
     cliente_nombre: string;
     cliente_documento: string | null;
 }
@@ -57,7 +57,7 @@ interface DeudaSugerida extends DeudaCandidata {
 }
 
 interface PagoPendiente {
-    id: number;
+    id: string;
     pagador_raw: string | null;
     pagador_normalizado: string | null;
     monto_cents: number | null;
@@ -72,7 +72,7 @@ interface PagoPendiente {
 }
 
 interface PagoResuelto {
-    id: number;
+    id: string;
     pagador_raw: string | null;
     monto_cents: number | null;
     fecha_pago: string;
@@ -184,7 +184,7 @@ function InspectorPanel({
         setSplitRows((prev) => [...prev, { deuda, montoSoles: (sugerido / 100).toFixed(2) }]);
     };
 
-    const handleAsignar = (deudaId: number) => {
+    const handleAsignar = (deudaId: string) => {
         setSubmitting(true);
         router.post(
             `/revision/${pago.id}/asignar`,
@@ -631,7 +631,7 @@ export default function RevisionIndex({
 }: RevisionProps) {
     const [motivoFilter, setMotivoFilter] = useState<string>('todos');
     const [queueSearch, setQueueSearch] = useState('');
-    const [selectedPagoId, setSelectedPagoId] = useState<number | null>(
+    const [selectedPagoId, setSelectedPagoId] = useState<string | null>(
         pendientes.data[0]?.id ?? null
     );
 
@@ -677,7 +677,7 @@ export default function RevisionIndex({
         return () => window.removeEventListener('keydown', onKey);
     }, [filteredPendientes, activePago?.id]);
 
-    const handleDeshacer = (pagoId: number) => {
+    const handleDeshacer = (pagoId: string) => {
         router.post(`/revision/${pagoId}/deshacer`, {}, { preserveScroll: true });
     };
 

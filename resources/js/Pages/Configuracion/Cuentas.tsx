@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
     DialogFooter,
@@ -28,7 +29,7 @@ import { formatFechaHoraLima, formatProveedorLabel } from '@/lib/utils';
 import type { SharedProps } from '@/types';
 
 interface CuentaItem {
-    id: number;
+    id: string;
     nombre: string;
     proveedor: string;
     identificador: string;
@@ -38,8 +39,8 @@ interface CuentaItem {
 }
 
 interface DispositivoItem {
-    id: number;
-    cuenta_receptora_id: number;
+    id: string;
+    cuenta_receptora_id: string;
     cuenta_nombre: string;
     nombre: string;
     api_key_prefix: string;
@@ -208,62 +209,69 @@ export default function ConfiguracionCuentas({
                                 </Button>
                             </DialogTrigger>
                             <DialogContent>
-                                <DialogHeader>
+                                <DialogHeader
+                                    icon={<Wallet className="h-4 w-4" />}
+                                    badge="Cuenta receptora"
+                                >
                                     <DialogTitle>Nueva cuenta receptora</DialogTitle>
                                     <DialogDescription>
                                         Elige la billetera o banco e indica el alias propio para ignorar transferencias entre tus cuentas.
                                     </DialogDescription>
                                 </DialogHeader>
-                                <form onSubmit={handleStoreCuenta} className="space-y-4">
-                                    <div className="space-y-1.5">
-                                        <Label>Proveedor</Label>
-                                        <Select
-                                            value={cuentaForm.data.proveedor}
-                                            onValueChange={(value) => cuentaForm.setData('proveedor', value)}
-                                        >
-                                            <SelectTrigger>
-                                                <SelectValue placeholder="Selecciona un proveedor" />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {providerOptions.map((option) => (
-                                                    <SelectItem key={option.value} value={option.value}>
-                                                        {option.label}
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
-                                    <div className="space-y-1.5">
-                                        <Label htmlFor="cuenta-nombre">Nombre de cuenta</Label>
-                                        <Input
-                                            id="cuenta-nombre"
-                                            placeholder="Ej. Plin Principal o Yape Caja 1"
-                                            value={cuentaForm.data.nombre}
-                                            onChange={(e) => cuentaForm.setData('nombre', e.target.value)}
-                                            required
-                                        />
-                                    </div>
-                                    <div className="space-y-1.5">
-                                        <Label htmlFor="cuenta-identificador">Número o identificador</Label>
-                                        <Input
-                                            id="cuenta-identificador"
-                                            placeholder="987654321"
-                                            value={cuentaForm.data.identificador}
-                                            onChange={(e) => cuentaForm.setData('identificador', e.target.value)}
-                                            required
-                                        />
-                                    </div>
-                                    <div className="space-y-1.5">
-                                        <Label htmlFor="cuenta-alias">Alias propio (opcional)</Label>
-                                        <Input
-                                            id="cuenta-alias"
-                                            placeholder="Ej. Carlos Men*"
-                                            value={cuentaForm.data.titular_alias_propio}
-                                            onChange={(e) =>
-                                                cuentaForm.setData('titular_alias_propio', e.target.value)
-                                            }
-                                        />
-                                    </div>
+                                <form onSubmit={handleStoreCuenta}>
+                                    <DialogBody>
+                                        <div className="space-y-1.5">
+                                            <Label>Proveedor</Label>
+                                            <Select
+                                                value={cuentaForm.data.proveedor}
+                                                onValueChange={(value) => cuentaForm.setData('proveedor', value)}
+                                            >
+                                                <SelectTrigger>
+                                                    <SelectValue placeholder="Selecciona un proveedor" />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    {providerOptions.map((option) => (
+                                                        <SelectItem key={option.value} value={option.value}>
+                                                            {option.label}
+                                                        </SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="cuenta-nombre">Nombre de cuenta</Label>
+                                            <Input
+                                                id="cuenta-nombre"
+                                                placeholder="Ej. Plin Principal o Yape Caja 1"
+                                                value={cuentaForm.data.nombre}
+                                                onChange={(e) => cuentaForm.setData('nombre', e.target.value)}
+                                                required
+                                            />
+                                        </div>
+                                        <div className="grid gap-3 sm:grid-cols-2">
+                                            <div className="space-y-1.5">
+                                                <Label htmlFor="cuenta-identificador">Número o identificador</Label>
+                                                <Input
+                                                    id="cuenta-identificador"
+                                                    placeholder="987654321"
+                                                    value={cuentaForm.data.identificador}
+                                                    onChange={(e) => cuentaForm.setData('identificador', e.target.value)}
+                                                    required
+                                                />
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                <Label htmlFor="cuenta-alias">Alias propio (opcional)</Label>
+                                                <Input
+                                                    id="cuenta-alias"
+                                                    placeholder="Ej. Carlos Men*"
+                                                    value={cuentaForm.data.titular_alias_propio}
+                                                    onChange={(e) =>
+                                                        cuentaForm.setData('titular_alias_propio', e.target.value)
+                                                    }
+                                                />
+                                            </div>
+                                        </div>
+                                    </DialogBody>
                                     <DialogFooter>
                                         <Button type="button" variant="outline" onClick={() => setCuentaOpen(false)}>
                                             Cancelar
@@ -349,43 +357,51 @@ export default function ConfiguracionCuentas({
                                 </Button>
                             </DialogTrigger>
                             <DialogContent>
-                                <DialogHeader>
+                                <DialogHeader
+                                    icon={<Smartphone className="h-4 w-4" />}
+                                    badge="MacroDroid"
+                                >
                                     <DialogTitle>Registrar dispositivo</DialogTitle>
                                     <DialogDescription>
                                         Se generará un Bearer Token único para autenticar las notificaciones desde MacroDroid.
                                     </DialogDescription>
                                 </DialogHeader>
-                                <form onSubmit={handleStoreDispositivo} className="space-y-4">
-                                    <div className="space-y-1.5">
-                                        <Label>Cuenta receptora</Label>
-                                        <Select
-                                            value={dispositivoForm.data.cuenta_receptora_id}
-                                            onValueChange={(value) =>
-                                                dispositivoForm.setData('cuenta_receptora_id', value)
-                                            }
-                                        >
-                                            <SelectTrigger>
-                                                <SelectValue placeholder="Selecciona una cuenta" />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {cuentas.map((cuenta) => (
-                                                    <SelectItem key={cuenta.id} value={String(cuenta.id)}>
-                                                        {cuenta.nombre} ({formatProveedorLabel(cuenta.proveedor)})
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
-                                    <div className="space-y-1.5">
-                                        <Label htmlFor="disp-nombre">Nombre del dispositivo</Label>
-                                        <Input
-                                            id="disp-nombre"
-                                            placeholder="Ej. Moto G - Caja 1"
-                                            value={dispositivoForm.data.nombre}
-                                            onChange={(e) => dispositivoForm.setData('nombre', e.target.value)}
-                                            required
-                                        />
-                                    </div>
+                                <form onSubmit={handleStoreDispositivo}>
+                                    <DialogBody>
+                                        <div className="space-y-1.5">
+                                            <Label>Cuenta receptora</Label>
+                                            <Select
+                                                value={dispositivoForm.data.cuenta_receptora_id}
+                                                onValueChange={(value) =>
+                                                    dispositivoForm.setData('cuenta_receptora_id', value)
+                                                }
+                                            >
+                                                <SelectTrigger>
+                                                    <SelectValue placeholder="Selecciona una cuenta" />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    {cuentas.map((cuenta) => (
+                                                        <SelectItem key={cuenta.id} value={String(cuenta.id)}>
+                                                            {cuenta.nombre} ({formatProveedorLabel(cuenta.proveedor)})
+                                                        </SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="disp-nombre">Nombre del dispositivo</Label>
+                                            <Input
+                                                id="disp-nombre"
+                                                placeholder="Ej. Moto G - Caja 1"
+                                                value={dispositivoForm.data.nombre}
+                                                onChange={(e) => dispositivoForm.setData('nombre', e.target.value)}
+                                                required
+                                            />
+                                        </div>
+                                        <div className="rounded-xl border border-zinc-100 bg-zinc-50/70 px-3.5 py-2.5 text-[11px] text-zinc-600">
+                                            Al crear el dispositivo se mostrará el token una sola vez para pegarlo en la cabecera Authorization de MacroDroid.
+                                        </div>
+                                    </DialogBody>
                                     <DialogFooter>
                                         <Button
                                             type="button"

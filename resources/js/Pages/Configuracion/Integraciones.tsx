@@ -1,14 +1,16 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { Plus, Send, Trash2, Webhook } from 'lucide-react';
+import { KeyRound, Plus, Send, Trash2, Webhook } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import { ConfigNavBar } from '@/components/ConfigNavBar';
+import { DataTableShell, TableEmptyRow, getRowNumber, useTableSelection } from '@/components/DataTableShell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
     DialogFooter,
@@ -29,7 +31,7 @@ import {
 import type { SharedProps } from '@/types';
 
 interface WebhookItem {
-    id: number;
+    id: string;
     nombre: string;
     url: string;
     secret_preview: string;
@@ -41,7 +43,7 @@ interface WebhookItem {
 }
 
 interface EntregaItem {
-    id: number;
+    id: string;
     endpoint_nombre: string;
     evento: string;
     estado_http: number | null;
@@ -50,9 +52,19 @@ interface EntregaItem {
     created_at: string | null;
 }
 
+interface ApiTokenItem {
+    id: string;
+    nombre: string;
+    token_prefix: string;
+    permisos: string[];
+    activo: boolean;
+    ultimo_uso_at: string | null;
+}
+
 interface IntegracionesProps {
     webhooks: WebhookItem[];
     entregas: EntregaItem[];
+    apiTokens: ApiTokenItem[];
 }
 
 const availableEvents = [
@@ -62,12 +74,16 @@ const availableEvents = [
     { key: 'suscripcion.suspendida', label: 'Suscripción suspendida' },
 ];
 
-export default function IntegracionesConfig({ webhooks, entregas }: IntegracionesProps) {
+export default function IntegracionesConfig({ webhooks, entregas, apiTokens }: IntegracionesProps) {
     const { props } = usePage<SharedProps>();
     const generatedSecret = props.flash?.generated_token;
     const generatedName = props.flash?.generated_device_name;
 
     const [open, setOpen] = useState(false);
+    const tokenForm = useForm({ nombre: '' });
+    const webhooksSelection = useTableSelection(webhooks.map((w) => w.id));
+    const tokensSelection = useTableSelection(apiTokens.map((t) => t.id));
+    const entregasSelection = useTableSelection(entregas.map((e) => e.id));
 
     const form = useForm({
         nombre: '',
@@ -106,51 +122,69 @@ export default function IntegracionesConfig({ webhooks, entregas }: Integracione
                         </Button>
                     </DialogTrigger>
                     <DialogContent>
-                        <DialogHeader>
+                        <DialogHeader
+                            icon={<Webhook className="h-4 w-4" />}
+                            badge="HMAC-SHA256"
+                        >
                             <DialogTitle>Registrar endpoint webhook</DialogTitle>
                             <DialogDescription>
                                 Cada solicitud incluirá la cabecera X-Cobros-Signature firmada con HMAC-SHA256.
                             </DialogDescription>
                         </DialogHeader>
-                        <form onSubmit={handleCreate} className="space-y-4">
-                            <div className="space-y-1.5">
-                                <Label htmlFor="wh-nombre">Nombre</Label>
-                                <Input
-                                    id="wh-nombre"
-                                    placeholder="Ej. Reconexión MikroTik / SmartOLT"
-                                    value={form.data.nombre}
-                                    onChange={(e) => form.setData('nombre', e.target.value)}
-                                    required
-                                />
-                            </div>
-                            <div className="space-y-1.5">
-                                <Label htmlFor="wh-url">URL destino (HTTPS)</Label>
-                                <Input
-                                    id="wh-url"
-                                    type="url"
-                                    placeholder="https://api.tuempresa.pe/webhooks/cobros"
-                                    value={form.data.url}
-                                    onChange={(e) => form.setData('url', e.target.value)}
-                                    required
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <Label>Eventos suscritos</Label>
-                                <div className="space-y-2 rounded-lg border border-neutral-200 p-3">
-                                    {availableEvents.map((ev) => (
-                                        <div key={ev.key} className="flex items-center gap-2">
-                                            <Checkbox
-                                                id={`ev-${ev.key}`}
-                                                checked={form.data.eventos.includes(ev.key)}
-                                                onCheckedChange={() => toggleEvento(ev.key)}
-                                            />
-                                            <Label htmlFor={`ev-${ev.key}`} className="text-xs font-normal cursor-pointer">
-                                                {ev.label} ({ev.key})
-                                            </Label>
-                                        </div>
-                                    ))}
+                        <form onSubmit={handleCreate}>
+                            <DialogBody>
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="wh-nombre">Nombre</Label>
+                                    <Input
+                                        id="wh-nombre"
+                                        placeholder="Ej. Reconexión MikroTik / SmartOLT"
+                                        value={form.data.nombre}
+                                        onChange={(e) => form.setData('nombre', e.target.value)}
+                                        required
+                                    />
                                 </div>
-                            </div>
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="wh-url">URL destino (HTTPS)</Label>
+                                    <Input
+                                        id="wh-url"
+                                        type="url"
+                                        placeholder="https://api.tuempresa.pe/webhooks/cobros"
+                                        value={form.data.url}
+                                        onChange={(e) => form.setData('url', e.target.value)}
+                                        required
+                                    />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label>Eventos suscritos</Label>
+                                    <div className="grid gap-2 sm:grid-cols-2">
+                                        {availableEvents.map((ev) => {
+                                            const active = form.data.eventos.includes(ev.key);
+                                            return (
+                                                <label
+                                                    key={ev.key}
+                                                    htmlFor={`ev-${ev.key}`}
+                                                    className={`flex items-start gap-2.5 rounded-xl border p-3 text-xs transition-colors cursor-pointer ${
+                                                        active
+                                                            ? 'border-zinc-900 bg-zinc-50'
+                                                            : 'border-zinc-200 bg-white hover:bg-zinc-50/60'
+                                                    }`}
+                                                >
+                                                    <Checkbox
+                                                        id={`ev-${ev.key}`}
+                                                        checked={active}
+                                                        onCheckedChange={() => toggleEvento(ev.key)}
+                                                        className="mt-0.5"
+                                                    />
+                                                    <div className="min-w-0">
+                                                        <p className="font-medium text-zinc-900">{ev.label}</p>
+                                                        <p className="font-mono text-[11px] text-zinc-500">{ev.key}</p>
+                                                    </div>
+                                                </label>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            </DialogBody>
                             <DialogFooter>
                                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                                     Cancelar
@@ -170,155 +204,296 @@ export default function IntegracionesConfig({ webhooks, entregas }: Integracione
 
             <div className="space-y-6">
                 {generatedSecret && (
-                    <Card className="border-orange-300 bg-orange-50/70">
+                    <Card className="border-zinc-300 bg-zinc-50">
                         <CardContent className="space-y-1.5 p-4 text-xs">
-                            <p className="font-semibold text-neutral-900">
-                                Secreto HMAC generado para {generatedName}
+                            <p className="font-semibold text-zinc-900">
+                                Secreto generado para {generatedName}
                             </p>
-                            <p className="font-mono text-neutral-800 break-all">{generatedSecret}</p>
+                            <p className="font-mono text-zinc-800 break-all">{generatedSecret}</p>
                         </CardContent>
                     </Card>
                 )}
 
-                <Card className="overflow-hidden">
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-sm">
-                            <Webhook className="h-4 w-4 text-orange-600" />
-                            Endpoints configurados ({webhooks.length})
-                        </CardTitle>
-                        <CardDescription>
-                            Notificaciones push hacia servicios externos en tiempo real
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="p-0">
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Endpoint</TableHead>
-                                    <TableHead>Eventos</TableHead>
-                                    <TableHead>Último envío</TableHead>
-                                    <TableHead>Estado</TableHead>
-                                    <TableHead className="text-right">Acciones</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {webhooks.length === 0 ? (
-                                    <TableRow>
-                                        <TableCell colSpan={5} className="py-10 text-center text-xs text-neutral-500">
-                                            No hay webhooks configurados todavía.
+                <DataTableShell
+                    title="Endpoints configurados"
+                    description="Notificaciones push hacia servicios externos en tiempo real"
+                    selectedCount={webhooksSelection.selectedIds.length}
+                    onClearSelection={webhooksSelection.clearSelection}
+                    totalCount={webhooks.length}
+                    itemLabel="endpoints"
+                >
+                    <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead className="w-10">
+                                    <Checkbox
+                                        checked={webhooksSelection.allChecked}
+                                        onCheckedChange={(c) => webhooksSelection.toggleAll(Boolean(c))}
+                                        aria-label="Seleccionar todos los webhooks"
+                                    />
+                                </TableHead>
+                                <TableHead className="w-12">#</TableHead>
+                                <TableHead>Endpoint</TableHead>
+                                <TableHead>Eventos</TableHead>
+                                <TableHead>Último envío</TableHead>
+                                <TableHead>Estado</TableHead>
+                                <TableHead className="text-right">Acciones</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {webhooks.length === 0 ? (
+                                <TableEmptyRow
+                                    colSpan={7}
+                                    icon={<Webhook className="h-7 w-7" />}
+                                    title="No hay webhooks configurados todavía"
+                                    description="Crea un endpoint para recibir notificaciones firmadas con HMAC-SHA256."
+                                />
+                            ) : (
+                                webhooks.map((w, index) => {
+                                    const checked = webhooksSelection.selectedIds.includes(w.id);
+                                    return (
+                                    <TableRow key={w.id} className={checked ? 'bg-zinc-100/70' : ''}>
+                                        <TableCell>
+                                            <Checkbox
+                                                checked={checked}
+                                                onCheckedChange={() => webhooksSelection.toggleRow(w.id)}
+                                                aria-label={`Seleccionar webhook ${w.nombre}`}
+                                            />
+                                        </TableCell>
+                                        <TableCell className="text-xs tabular-nums text-zinc-400">
+                                            {getRowNumber(index)}
+                                        </TableCell>
+                                        <TableCell>
+                                            <p className="font-semibold text-zinc-900">{w.nombre}</p>
+                                            <p className="font-mono text-[11px] text-zinc-500">{w.url}</p>
+                                        </TableCell>
+                                        <TableCell>
+                                            <div className="flex flex-wrap gap-1">
+                                                {w.eventos.map((ev) => (
+                                                    <Badge key={ev} variant="outline">
+                                                        {ev}
+                                                    </Badge>
+                                                ))}
+                                            </div>
+                                        </TableCell>
+                                        <TableCell className="text-xs tabular-nums text-zinc-500">
+                                            {w.ultimo_envio_at ?? 'Sin envíos'}
+                                            {w.ultimo_estado_http !== null ? ` (HTTP ${w.ultimo_estado_http})` : ''}
+                                        </TableCell>
+                                        <TableCell>
+                                            <Badge variant={w.activo ? 'success' : 'default'}>
+                                                {w.activo ? 'Activo' : 'Pausado'}
+                                            </Badge>
+                                        </TableCell>
+                                        <TableCell className="text-right">
+                                            <div className="flex items-center justify-end gap-1.5">
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    onClick={() =>
+                                                        router.post(`/configuracion/integraciones/webhooks/${w.id}/test`, {}, { preserveScroll: true })
+                                                    }
+                                                >
+                                                    <Send className="h-3.5 w-3.5" />
+                                                    Probar
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    onClick={() =>
+                                                        router.patch(`/configuracion/integraciones/webhooks/${w.id}/toggle`, {}, { preserveScroll: true })
+                                                    }
+                                                >
+                                                    {w.activo ? 'Pausar' : 'Activar'}
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="icon"
+                                                    variant="ghost"
+                                                    className="h-8 w-8"
+                                                    onClick={() =>
+                                                        router.delete(`/configuracion/integraciones/webhooks/${w.id}`, { preserveScroll: true })
+                                                    }
+                                                    aria-label="Eliminar webhook"
+                                                >
+                                                    <Trash2 className="h-3.5 w-3.5 text-red-600" />
+                                                </Button>
+                                            </div>
                                         </TableCell>
                                     </TableRow>
-                                ) : (
-                                    webhooks.map((w) => (
-                                        <TableRow key={w.id}>
-                                            <TableCell>
-                                                <p className="font-semibold text-neutral-900">{w.nombre}</p>
-                                                <p className="font-mono text-[11px] text-neutral-500">{w.url}</p>
-                                            </TableCell>
-                                            <TableCell>
-                                                <div className="flex flex-wrap gap-1">
-                                                    {w.eventos.map((ev) => (
-                                                        <Badge key={ev} variant="outline">
-                                                            {ev}
-                                                        </Badge>
-                                                    ))}
-                                                </div>
-                                            </TableCell>
-                                            <TableCell className="text-xs tabular-nums text-neutral-500">
-                                                {w.ultimo_envio_at ?? 'Sin envíos'}
-                                                {w.ultimo_estado_http !== null ? ` (HTTP ${w.ultimo_estado_http})` : ''}
-                                            </TableCell>
-                                            <TableCell>
-                                                <Badge variant={w.activo ? 'success' : 'default'}>
-                                                    {w.activo ? 'Activo' : 'Pausado'}
-                                                </Badge>
-                                            </TableCell>
-                                            <TableCell className="text-right">
-                                                <div className="flex items-center justify-end gap-1.5">
-                                                    <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        variant="outline"
-                                                        onClick={() =>
-                                                            router.post(`/configuracion/integraciones/webhooks/${w.id}/test`, {}, { preserveScroll: true })
-                                                        }
-                                                    >
-                                                        <Send className="h-3.5 w-3.5" />
-                                                        Probar
-                                                    </Button>
-                                                    <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        onClick={() =>
-                                                            router.patch(`/configuracion/integraciones/webhooks/${w.id}/toggle`, {}, { preserveScroll: true })
-                                                        }
-                                                    >
-                                                        {w.activo ? 'Pausar' : 'Activar'}
-                                                    </Button>
-                                                    <Button
-                                                        type="button"
-                                                        size="icon"
-                                                        variant="ghost"
-                                                        className="h-8 w-8"
-                                                        onClick={() =>
-                                                            router.delete(`/configuracion/integraciones/webhooks/${w.id}`, { preserveScroll: true })
-                                                        }
-                                                        aria-label="Eliminar webhook"
-                                                    >
-                                                        <Trash2 className="h-3.5 w-3.5 text-red-600" />
-                                                    </Button>
-                                                </div>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                        </Table>
-                    </CardContent>
-                </Card>
+                                    );
+                                })
+                            )}
+                        </TableBody>
+                    </Table>
+                </DataTableShell>
 
-                <Card className="overflow-hidden">
-                    <CardHeader>
-                        <CardTitle className="text-sm">Registro reciente de entregas</CardTitle>
-                    </CardHeader>
-                    <CardContent className="p-0">
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Fecha</TableHead>
-                                    <TableHead>Endpoint</TableHead>
-                                    <TableHead>Evento</TableHead>
-                                    <TableHead>HTTP</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {entregas.length === 0 ? (
-                                    <TableRow>
-                                        <TableCell colSpan={4} className="py-8 text-center text-xs text-neutral-500">
-                                            Aún no hay entregas registradas.
+                <DataTableShell
+                    title="Llaves API pública v1"
+                    description="Usa Bearer token en /api/v1/clientes, /api/v1/deudas y /api/v1/pagos"
+                    toolbarRight={
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                tokenForm.post('/configuracion/integraciones/api-tokens', {
+                                    preserveScroll: true,
+                                    onSuccess: () => tokenForm.reset(),
+                                });
+                            }}
+                            className="flex items-center gap-2"
+                        >
+                            <Input
+                                placeholder="Nombre de integración (ej. ERP)"
+                                value={tokenForm.data.nombre}
+                                onChange={(e) => tokenForm.setData('nombre', e.target.value)}
+                                className="h-8 w-56 text-xs"
+                                required
+                            />
+                            <Button type="submit" size="sm" variant="accent" disabled={tokenForm.processing}>
+                                Generar llave
+                            </Button>
+                        </form>
+                    }
+                    selectedCount={tokensSelection.selectedIds.length}
+                    onClearSelection={tokensSelection.clearSelection}
+                    totalCount={apiTokens.length}
+                    itemLabel="llaves"
+                >
+                    <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead className="w-10">
+                                    <Checkbox
+                                        checked={tokensSelection.allChecked}
+                                        onCheckedChange={(c) => tokensSelection.toggleAll(Boolean(c))}
+                                        aria-label="Seleccionar todas las llaves API"
+                                    />
+                                </TableHead>
+                                <TableHead className="w-12">#</TableHead>
+                                <TableHead>Nombre</TableHead>
+                                <TableHead>Prefijo</TableHead>
+                                <TableHead>Último uso</TableHead>
+                                <TableHead className="text-right">Acciones</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {apiTokens.length === 0 ? (
+                                <TableEmptyRow
+                                    colSpan={6}
+                                    icon={<KeyRound className="h-7 w-7" />}
+                                    title="Sin llaves API generadas todavía"
+                                    description="Crea una llave para autenticar integraciones externas."
+                                />
+                            ) : (
+                                apiTokens.map((t, index) => {
+                                    const checked = tokensSelection.selectedIds.includes(t.id);
+                                    return (
+                                    <TableRow key={t.id} className={checked ? 'bg-zinc-100/70' : ''}>
+                                        <TableCell>
+                                            <Checkbox
+                                                checked={checked}
+                                                onCheckedChange={() => tokensSelection.toggleRow(t.id)}
+                                                aria-label={`Seleccionar llave ${t.nombre}`}
+                                            />
+                                        </TableCell>
+                                        <TableCell className="text-xs tabular-nums text-zinc-400">
+                                            {getRowNumber(index)}
+                                        </TableCell>
+                                        <TableCell className="font-semibold text-zinc-900">{t.nombre}</TableCell>
+                                        <TableCell className="font-mono text-xs text-zinc-600">
+                                            {t.token_prefix}...
+                                        </TableCell>
+                                        <TableCell className="text-xs tabular-nums text-zinc-500">
+                                            {t.ultimo_uso_at ?? 'Sin uso'}
+                                        </TableCell>
+                                        <TableCell className="text-right">
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="ghost"
+                                                onClick={() =>
+                                                    router.delete(`/configuracion/integraciones/api-tokens/${t.id}`, {
+                                                        preserveScroll: true,
+                                                    })
+                                                }
+                                            >
+                                                <Trash2 className="h-3.5 w-3.5 text-red-600" />
+                                                Revocar
+                                            </Button>
                                         </TableCell>
                                     </TableRow>
-                                ) : (
-                                    entregas.map((e) => (
-                                        <TableRow key={e.id}>
-                                            <TableCell className="text-xs tabular-nums text-neutral-500">
-                                                {e.created_at ?? '-'}
-                                            </TableCell>
-                                            <TableCell className="font-medium text-neutral-900">{e.endpoint_nombre}</TableCell>
-                                            <TableCell className="font-mono text-xs">{e.evento}</TableCell>
-                                            <TableCell>
-                                                <Badge variant={e.exitoso ? 'success' : 'destructive'}>
-                                                    HTTP {e.estado_http ?? 0}
-                                                </Badge>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                        </Table>
-                    </CardContent>
-                </Card>
+                                    );
+                                })
+                            )}
+                        </TableBody>
+                    </Table>
+                </DataTableShell>
+
+                <DataTableShell
+                    title="Registro reciente de entregas"
+                    description="Historial de envíos HTTP realizados hacia tus webhooks"
+                    selectedCount={entregasSelection.selectedIds.length}
+                    onClearSelection={entregasSelection.clearSelection}
+                    totalCount={entregas.length}
+                    itemLabel="entregas"
+                >
+                    <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead className="w-10">
+                                    <Checkbox
+                                        checked={entregasSelection.allChecked}
+                                        onCheckedChange={(c) => entregasSelection.toggleAll(Boolean(c))}
+                                        aria-label="Seleccionar todas las entregas"
+                                    />
+                                </TableHead>
+                                <TableHead className="w-12">#</TableHead>
+                                <TableHead>Fecha</TableHead>
+                                <TableHead>Endpoint</TableHead>
+                                <TableHead>Evento</TableHead>
+                                <TableHead>HTTP</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {entregas.length === 0 ? (
+                                <TableEmptyRow
+                                    colSpan={6}
+                                    title="Aún no hay entregas registradas"
+                                />
+                            ) : (
+                                entregas.map((e, index) => {
+                                    const checked = entregasSelection.selectedIds.includes(e.id);
+                                    return (
+                                    <TableRow key={e.id} className={checked ? 'bg-zinc-100/70' : ''}>
+                                        <TableCell>
+                                            <Checkbox
+                                                checked={checked}
+                                                onCheckedChange={() => entregasSelection.toggleRow(e.id)}
+                                                aria-label={`Seleccionar entrega ${e.id}`}
+                                            />
+                                        </TableCell>
+                                        <TableCell className="text-xs tabular-nums text-zinc-400">
+                                            {getRowNumber(index)}
+                                        </TableCell>
+                                        <TableCell className="text-xs tabular-nums text-zinc-500">
+                                            {e.created_at ?? '-'}
+                                        </TableCell>
+                                        <TableCell className="font-medium text-zinc-900">{e.endpoint_nombre}</TableCell>
+                                        <TableCell className="font-mono text-xs">{e.evento}</TableCell>
+                                        <TableCell>
+                                            <Badge variant={e.exitoso ? 'success' : 'destructive'}>
+                                                HTTP {e.estado_http ?? 0}
+                                            </Badge>
+                                        </TableCell>
+                                    </TableRow>
+                                    );
+                                })
+                            )}
+                        </TableBody>
+                    </Table>
+                </DataTableShell>
             </div>
         </AppLayout>
     );

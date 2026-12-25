@@ -55,7 +55,7 @@ final class ExcelImportService
         return $this->streamSpreadsheet($spreadsheet, 'plantilla-deudas.xlsx');
     }
 
-    public function importClientes(UploadedFile $file, int $empresaId, int $userId): array
+    public function importClientes(UploadedFile $file, string $empresaId, string $userId): array
     {
         $rows = $this->readRows($file);
 
@@ -184,7 +184,7 @@ final class ExcelImportService
 
     public function importDeudas(
         UploadedFile $file,
-        int $empresaId,
+        string $empresaId,
         bool $crearClientesFaltantes = true,
     ): array {
         $rows = $this->readRows($file);

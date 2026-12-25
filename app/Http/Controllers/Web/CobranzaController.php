@@ -104,7 +104,7 @@ class CobranzaController extends Controller
     {
         $validated = $request->validate([
             'canal' => ['required', 'in:whatsapp,email,sms'],
-            'plantilla_id' => ['nullable', 'integer'],
+            'plantilla_id' => ['nullable', 'uuid'],
             'mensaje' => ['nullable', 'string', 'max:2000'],
         ]);
 
@@ -113,7 +113,7 @@ class CobranzaController extends Controller
 
         $templateText = $validated['mensaje'] ?? null;
         if (($templateText === null || trim($templateText) === '') && ! empty($validated['plantilla_id'])) {
-            $plantilla = PlantillaNotificacion::query()->find((int) $validated['plantilla_id']);
+            $plantilla = PlantillaNotificacion::query()->find((string) $validated['plantilla_id']);
             $templateText = $plantilla?->cuerpo;
         }
 
@@ -133,7 +133,7 @@ class CobranzaController extends Controller
             deuda: $deuda,
             canal: $validated['canal'],
             mensaje: $rendered,
-            userId: (int) $request->user()->id,
+            userId: (string) $request->user()->id,
         );
 
         return back()->with('success', 'Recordatorio registrado y enviado al cliente.');

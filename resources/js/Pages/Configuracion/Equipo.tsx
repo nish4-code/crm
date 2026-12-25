@@ -1,13 +1,16 @@
 import { Head, router, useForm } from '@inertiajs/react';
 import { Building2, Plus, Shield, UserPlus } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import { ConfigNavBar } from '@/components/ConfigNavBar';
+import { DataTableShell, TableEmptyRow, getRowNumber, useTableSelection } from '@/components/DataTableShell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
     DialogFooter,
@@ -34,17 +37,17 @@ import {
 } from '@/components/ui/table';
 
 interface UsuarioItem {
-    id: number;
+    id: string;
     name: string;
     email: string;
     rol: string;
     activo: boolean;
-    sucursal_id: number | null;
+    sucursal_id: string | null;
     sucursal_nombre: string;
 }
 
 interface SucursalItem {
-    id: number;
+    id: string;
     nombre: string;
     codigo: string;
     direccion: string | null;
@@ -55,12 +58,31 @@ interface SucursalItem {
 interface EquipoProps {
     usuarios: UsuarioItem[];
     sucursales: SucursalItem[];
-    currentUserId: number;
+    currentUserId: string;
 }
 
 export default function EquipoConfig({ usuarios, sucursales, currentUserId }: EquipoProps) {
     const [userOpen, setUserOpen] = useState(false);
     const [branchOpen, setBranchOpen] = useState(false);
+    const [search, setSearch] = useState('');
+    const [estadoFilter, setEstadoFilter] = useState('todos');
+
+    const filteredUsuarios = useMemo(() => {
+        const term = search.trim().toLowerCase();
+        return usuarios.filter((u) => {
+            if (estadoFilter === 'activos' && !u.activo) return false;
+            if (estadoFilter === 'inactivos' && u.activo) return false;
+            if (!term) return true;
+            return (
+                u.name.toLowerCase().includes(term) ||
+                u.email.toLowerCase().includes(term) ||
+                u.rol.toLowerCase().includes(term) ||
+                u.sucursal_nombre.toLowerCase().includes(term)
+            );
+        });
+    }, [usuarios, search, estadoFilter]);
+
+    const selection = useTableSelection(filteredUsuarios.map((u) => u.id));
 
     const userForm = useForm({
         name: '',
@@ -82,7 +104,7 @@ export default function EquipoConfig({ usuarios, sucursales, currentUserId }: Eq
             '/configuracion/equipo/usuarios',
             {
                 ...userForm.data,
-                sucursal_id: userForm.data.sucursal_id === 'none' ? null : Number(userForm.data.sucursal_id),
+                sucursal_id: userForm.data.sucursal_id === 'none' ? null : userForm.data.sucursal_id,
             },
             {
                 onSuccess: () => {
@@ -117,41 +139,47 @@ export default function EquipoConfig({ usuarios, sucursales, currentUserId }: Eq
                             </Button>
                         </DialogTrigger>
                         <DialogContent>
-                            <DialogHeader>
+                            <DialogHeader
+                                icon={<Building2 className="h-4 w-4" />}
+                                badge="Sede"
+                            >
                                 <DialogTitle>Registrar sucursal</DialogTitle>
                                 <DialogDescription>
                                     Organiza tus operadores y puntos de cobro por sede.
                                 </DialogDescription>
                             </DialogHeader>
-                            <form onSubmit={handleCreateBranch} className="space-y-4">
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="suc-nombre">Nombre</Label>
-                                    <Input
-                                        id="suc-nombre"
-                                        placeholder="Sede Lima Norte"
-                                        value={branchForm.data.nombre}
-                                        onChange={(e) => branchForm.setData('nombre', e.target.value)}
-                                        required
-                                    />
-                                </div>
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="suc-codigo">Código</Label>
-                                    <Input
-                                        id="suc-codigo"
-                                        placeholder="LIM-01"
-                                        value={branchForm.data.codigo}
-                                        onChange={(e) => branchForm.setData('codigo', e.target.value)}
-                                        required
-                                    />
-                                </div>
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="suc-dir">Dirección</Label>
-                                    <Input
-                                        id="suc-dir"
-                                        value={branchForm.data.direccion}
-                                        onChange={(e) => branchForm.setData('direccion', e.target.value)}
-                                    />
-                                </div>
+                            <form onSubmit={handleCreateBranch}>
+                                <DialogBody>
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="suc-nombre">Nombre</Label>
+                                        <Input
+                                            id="suc-nombre"
+                                            placeholder="Sede Lima Norte"
+                                            value={branchForm.data.nombre}
+                                            onChange={(e) => branchForm.setData('nombre', e.target.value)}
+                                            required
+                                        />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="suc-codigo">Código</Label>
+                                        <Input
+                                            id="suc-codigo"
+                                            placeholder="LIM-01"
+                                            value={branchForm.data.codigo}
+                                            onChange={(e) => branchForm.setData('codigo', e.target.value)}
+                                            required
+                                        />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="suc-dir">Dirección</Label>
+                                        <Input
+                                            id="suc-dir"
+                                            placeholder="Av. Túpac Amaru 1240"
+                                            value={branchForm.data.direccion}
+                                            onChange={(e) => branchForm.setData('direccion', e.target.value)}
+                                        />
+                                    </div>
+                                </DialogBody>
                                 <DialogFooter>
                                     <Button type="button" variant="outline" onClick={() => setBranchOpen(false)}>
                                         Cancelar
@@ -172,82 +200,92 @@ export default function EquipoConfig({ usuarios, sucursales, currentUserId }: Eq
                             </Button>
                         </DialogTrigger>
                         <DialogContent>
-                            <DialogHeader>
+                            <DialogHeader
+                                icon={<UserPlus className="h-4 w-4" />}
+                                badge="Acceso RBAC"
+                            >
                                 <DialogTitle>Agregar miembro al equipo</DialogTitle>
                                 <DialogDescription>
                                     Asigna un rol operativo y sucursal dentro de tu empresa.
                                 </DialogDescription>
                             </DialogHeader>
-                            <form onSubmit={handleCreateUser} className="space-y-4">
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="usr-name">Nombre completo</Label>
-                                    <Input
-                                        id="usr-name"
-                                        value={userForm.data.name}
-                                        onChange={(e) => userForm.setData('name', e.target.value)}
-                                        required
-                                    />
-                                </div>
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="usr-email">Correo electrónico</Label>
-                                    <Input
-                                        id="usr-email"
-                                        type="email"
-                                        value={userForm.data.email}
-                                        onChange={(e) => userForm.setData('email', e.target.value)}
-                                        required
-                                    />
-                                </div>
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="usr-pass">Contraseña temporal</Label>
-                                    <Input
-                                        id="usr-pass"
-                                        type="password"
-                                        minLength={8}
-                                        value={userForm.data.password}
-                                        onChange={(e) => userForm.setData('password', e.target.value)}
-                                        required
-                                    />
-                                </div>
-                                <div className="grid gap-3 sm:grid-cols-2">
-                                    <div className="space-y-1.5">
-                                        <Label>Rol</Label>
-                                        <Select
-                                            value={userForm.data.rol}
-                                            onValueChange={(val) => userForm.setData('rol', val)}
-                                        >
-                                            <SelectTrigger>
-                                                <SelectValue />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="admin">Administrador</SelectItem>
-                                                <SelectItem value="supervisor">Supervisor</SelectItem>
-                                                <SelectItem value="operador">Operador</SelectItem>
-                                                <SelectItem value="cobrador">Cobrador</SelectItem>
-                                                <SelectItem value="contador">Contador</SelectItem>
-                                            </SelectContent>
-                                        </Select>
+                            <form onSubmit={handleCreateUser}>
+                                <DialogBody>
+                                    <div className="space-y-3 rounded-xl border border-zinc-100 bg-zinc-50/60 p-3.5">
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="usr-name">Nombre completo</Label>
+                                            <Input
+                                                id="usr-name"
+                                                className="bg-white"
+                                                value={userForm.data.name}
+                                                onChange={(e) => userForm.setData('name', e.target.value)}
+                                                required
+                                            />
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="usr-email">Correo electrónico</Label>
+                                            <Input
+                                                id="usr-email"
+                                                type="email"
+                                                className="bg-white"
+                                                value={userForm.data.email}
+                                                onChange={(e) => userForm.setData('email', e.target.value)}
+                                                required
+                                            />
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="usr-pass">Contraseña temporal</Label>
+                                            <Input
+                                                id="usr-pass"
+                                                type="password"
+                                                minLength={8}
+                                                className="bg-white"
+                                                value={userForm.data.password}
+                                                onChange={(e) => userForm.setData('password', e.target.value)}
+                                                required
+                                            />
+                                        </div>
                                     </div>
-                                    <div className="space-y-1.5">
-                                        <Label>Sucursal</Label>
-                                        <Select
-                                            value={userForm.data.sucursal_id}
-                                            onValueChange={(val) => userForm.setData('sucursal_id', val)}
-                                        >
-                                            <SelectTrigger>
-                                                <SelectValue />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="none">Principal</SelectItem>
-                                                {sucursales.map((s) => (
-                                                    <SelectItem key={s.id} value={String(s.id)}>
-                                                        {s.nombre}
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
+                                    <div className="grid gap-3 sm:grid-cols-2">
+                                        <div className="space-y-1.5">
+                                            <Label>Rol</Label>
+                                            <Select
+                                                value={userForm.data.rol}
+                                                onValueChange={(val) => userForm.setData('rol', val)}
+                                            >
+                                                <SelectTrigger>
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="admin">Administrador</SelectItem>
+                                                    <SelectItem value="supervisor">Supervisor</SelectItem>
+                                                    <SelectItem value="operador">Operador</SelectItem>
+                                                    <SelectItem value="cobrador">Cobrador</SelectItem>
+                                                    <SelectItem value="contador">Contador</SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <Label>Sucursal</Label>
+                                            <Select
+                                                value={userForm.data.sucursal_id}
+                                                onValueChange={(val) => userForm.setData('sucursal_id', val)}
+                                            >
+                                                <SelectTrigger>
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="none">Principal</SelectItem>
+                                                    {sucursales.map((s) => (
+                                                        <SelectItem key={s.id} value={String(s.id)}>
+                                                            {s.nombre}
+                                                        </SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
                                     </div>
-                                </div>
+                                </DialogBody>
                                 <DialogFooter>
                                     <Button type="button" variant="outline" onClick={() => setUserOpen(false)}>
                                         Cancelar
@@ -268,33 +306,68 @@ export default function EquipoConfig({ usuarios, sucursales, currentUserId }: Eq
             <ConfigNavBar />
 
             <div className="space-y-6">
-                <Card className="overflow-hidden">
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-sm">
-                            <Shield className="h-4 w-4 text-orange-600" />
-                            Usuarios de la empresa ({usuarios.length})
-                        </CardTitle>
-                        <CardDescription>
-                            Control de acceso basado en roles con aislamiento por empresa
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="p-0">
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Usuario</TableHead>
-                                    <TableHead>Rol</TableHead>
-                                    <TableHead>Sucursal</TableHead>
-                                    <TableHead>Estado</TableHead>
-                                    <TableHead className="text-right">Acción</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {usuarios.map((u) => (
-                                    <TableRow key={u.id}>
+                <DataTableShell
+                    title="Usuarios de la empresa"
+                    description="Control de acceso basado en roles con aislamiento por empresa"
+                    filterOptions={[
+                        { value: 'todos', label: 'Todos', count: usuarios.length },
+                        { value: 'activos', label: 'Activos', count: usuarios.filter((u) => u.activo).length },
+                        { value: 'inactivos', label: 'Inactivos', count: usuarios.filter((u) => !u.activo).length },
+                    ]}
+                    activeFilter={estadoFilter}
+                    onFilterChange={setEstadoFilter}
+                    searchValue={search}
+                    onSearchChange={setSearch}
+                    searchPlaceholder="Buscar por nombre, correo o sucursal..."
+                    selectedCount={selection.selectedIds.length}
+                    onClearSelection={selection.clearSelection}
+                    totalCount={filteredUsuarios.length}
+                    itemLabel="usuarios"
+                >
+                    <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead className="w-10">
+                                    <Checkbox
+                                        checked={selection.allChecked}
+                                        onCheckedChange={(c) => selection.toggleAll(Boolean(c))}
+                                        aria-label="Seleccionar todos los usuarios"
+                                    />
+                                </TableHead>
+                                <TableHead className="w-12">#</TableHead>
+                                <TableHead>Usuario</TableHead>
+                                <TableHead>Rol</TableHead>
+                                <TableHead>Sucursal</TableHead>
+                                <TableHead>Estado</TableHead>
+                                <TableHead className="text-right">Acciones</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {filteredUsuarios.length === 0 ? (
+                                <TableEmptyRow
+                                    colSpan={7}
+                                    icon={<Shield className="h-7 w-7" />}
+                                    title="No se encontraron usuarios"
+                                    description="Ajusta el filtro o agrega un nuevo miembro al equipo."
+                                />
+                            ) : (
+                                filteredUsuarios.map((u, index) => {
+                                    const checked = selection.selectedIds.includes(u.id);
+                                    return (
+                                    <TableRow key={u.id} className={checked ? 'bg-zinc-100/70' : ''}>
                                         <TableCell>
-                                            <p className="font-semibold text-neutral-900">{u.name}</p>
-                                            <p className="text-xs text-neutral-500">{u.email}</p>
+                                            <Checkbox
+                                                checked={checked}
+                                                onCheckedChange={() => selection.toggleRow(u.id)}
+                                                aria-label={`Seleccionar usuario ${u.name}`}
+                                            />
+                                        </TableCell>
+                                        <TableCell className="text-xs tabular-nums text-zinc-400">
+                                            {getRowNumber(index)}
+                                        </TableCell>
+                                        <TableCell>
+                                            <p className="font-semibold text-zinc-900">{u.name}</p>
+                                            <p className="text-xs text-zinc-500">{u.email}</p>
                                         </TableCell>
                                         <TableCell>
                                             {u.id === currentUserId ? (
@@ -323,7 +396,7 @@ export default function EquipoConfig({ usuarios, sucursales, currentUserId }: Eq
                                                 </Select>
                                             )}
                                         </TableCell>
-                                        <TableCell className="text-xs text-neutral-600">{u.sucursal_nombre}</TableCell>
+                                        <TableCell className="text-xs text-zinc-600">{u.sucursal_nombre}</TableCell>
                                         <TableCell>
                                             <Badge variant={u.activo ? 'success' : 'default'}>
                                                 {u.activo ? 'Activo' : 'Inactivo'}
@@ -344,11 +417,12 @@ export default function EquipoConfig({ usuarios, sucursales, currentUserId }: Eq
                                             )}
                                         </TableCell>
                                     </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </CardContent>
-                </Card>
+                                    );
+                                })
+                            )}
+                        </TableBody>
+                    </Table>
+                </DataTableShell>
 
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {sucursales.map((s) => (

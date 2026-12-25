@@ -8,6 +8,7 @@ use App\Enums\DeudaEstado;
 use App\Enums\HistorialAccion;
 use App\Enums\MotivoRevision;
 use App\Enums\PagoEstado;
+use App\Jobs\DispatchEmpresaWebhooksJob;
 use App\Models\AvisoCrudo;
 use App\Models\ClienteAlias;
 use App\Models\ConciliacionHistorial;
@@ -305,6 +306,13 @@ final class ReconciliationEngine
                 'canal' => ucfirst($result->pago->proveedor),
                 'concepto' => $result->pago->deuda?->concepto ?? 'Auto-conciliado',
             ]);
+
+            DispatchEmpresaWebhooksJob::dispatch($aviso->empresa_id, 'pago.conciliado', [
+                'pago_id' => $result->pago->id,
+                'deuda_id' => $result->deudaId,
+                'monto_cents' => $result->pago->monto_cents,
+                'proveedor' => $result->pago->proveedor,
+            ])->onQueue('webhooks');
         } elseif ($result->estado === PagoEstado::EnRevision) {
             $this->alertService->notifyPaymentEvent($aviso->empresa_id, 'pago.en_revision', [
                 'monto' => MoneyParser::formatCents((int) ($result->pago->monto_cents ?? 0)),
@@ -317,7 +325,7 @@ final class ReconciliationEngine
         return $result;
     }
 
-    private function isOwnAccountTransfer(int $empresaId, ?string $pagadorNormalizado): bool
+    private function isOwnAccountTransfer(string $empresaId, ?string $pagadorNormalizado): bool
     {
         if ($pagadorNormalizado === null) {
             return false;

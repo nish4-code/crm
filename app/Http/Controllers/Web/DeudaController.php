@@ -227,7 +227,7 @@ class DeudaController extends Controller
     public function store(StoreDeudaRequest $request): RedirectResponse
     {
         $validated = $request->validated();
-        $cliente = Cliente::query()->findOrFail((int) $validated['cliente_id']);
+        $cliente = Cliente::query()->findOrFail((string) $validated['cliente_id']);
         $montoCents = MoneyParser::solesToCents($validated['monto_soles']);
 
         if ($montoCents <= 0) {
@@ -345,7 +345,7 @@ class DeudaController extends Controller
         $validated = $request->validate([
             'accion' => ['required', 'in:marcar_pagadas,anular,enviar_recordatorio'],
             'deuda_ids' => ['required', 'array', 'min:1'],
-            'deuda_ids.*' => ['integer'],
+            'deuda_ids.*' => ['uuid'],
             'metodo' => ['nullable', 'in:efectivo,transferencia'],
         ]);
 
@@ -388,7 +388,7 @@ class DeudaController extends Controller
                         deuda: $deuda,
                         canal: 'whatsapp',
                         mensaje: $mensaje,
-                        userId: (int) $request->user()->id
+                        userId: (string) $request->user()->id
                     );
                     $procesadas++;
                 }
@@ -418,7 +418,7 @@ class DeudaController extends Controller
 
         $summary = $this->excelImportService->importDeudas(
             file: $request->file('archivo'),
-            empresaId: (int) $request->user()->empresa_id,
+            empresaId: (string) $request->user()->empresa_id,
             crearClientesFaltantes: $request->boolean('crear_clientes_faltantes', true),
         );
 

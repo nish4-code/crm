@@ -8,15 +8,15 @@ use Throwable;
 
 final class EmpresaContext
 {
-    private static ?int $empresaId = null;
+    private static ?string $empresaId = null;
 
-    public static function set(?int $empresaId): void
+    public static function set(?string $empresaId): void
     {
         self::$empresaId = $empresaId;
         self::syncDatabaseSession($empresaId);
     }
 
-    public static function get(): ?int
+    public static function get(): ?string
     {
         if (self::$empresaId !== null) {
             return self::$empresaId;
@@ -33,7 +33,7 @@ final class EmpresaContext
         self::syncDatabaseSession(null);
     }
 
-    public static function runWith(int $empresaId, callable $callback): mixed
+    public static function runWith(string $empresaId, callable $callback): mixed
     {
         $previous = self::$empresaId;
         self::set($empresaId);
@@ -45,11 +45,11 @@ final class EmpresaContext
         }
     }
 
-    private static function syncDatabaseSession(?int $empresaId): void
+    private static function syncDatabaseSession(?string $empresaId): void
     {
         try {
             if (DB::getDriverName() === 'pgsql') {
-                DB::select("select set_config('app.empresa_id', ?, false)", [$empresaId !== null ? (string) $empresaId : '']);
+                DB::select("select set_config('app.empresa_id', ?, false)", [$empresaId ?? '']);
             }
         } catch (Throwable) {
         }

@@ -88,11 +88,11 @@ class CuentaDispositivoController extends Controller
     public function storeDispositivo(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'cuenta_receptora_id' => ['required', 'integer'],
+            'cuenta_receptora_id' => ['required', 'uuid'],
             'nombre' => ['required', 'string', 'max:120'],
         ]);
 
-        $cuenta = CuentaReceptora::query()->findOrFail((int) $validated['cuenta_receptora_id']);
+        $cuenta = CuentaReceptora::query()->findOrFail((string) $validated['cuenta_receptora_id']);
         $plainToken = 'dev_'.Str::random(40);
 
         Dispositivo::query()->create([

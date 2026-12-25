@@ -16,7 +16,7 @@ use Illuminate\Validation\ValidationException;
 
 final class ReviewActionService
 {
-    public function asignarPago(int $pagoId, int $deudaId, int $userId, bool $guardarAlias = true): PagoRecibido
+    public function asignarPago(string $pagoId, string $deudaId, string $userId, bool $guardarAlias = true): PagoRecibido
     {
         return DB::transaction(function () use ($pagoId, $deudaId, $userId, $guardarAlias): PagoRecibido {
             $pago = PagoRecibido::query()->lockForUpdate()->findOrFail($pagoId);
@@ -128,9 +128,9 @@ final class ReviewActionService
     }
 
     public function aplicarPagoMultiple(
-        int $pagoId,
+        string $pagoId,
         array $aplicaciones,
-        int $userId,
+        string $userId,
         bool $guardarAlias = true,
         bool $enviarExcedenteASaldoFavor = true,
     ): PagoRecibido {
@@ -172,7 +172,7 @@ final class ReviewActionService
             $detalleAplicado = [];
 
             foreach ($aplicaciones as $item) {
-                $deuda = Deuda::query()->lockForUpdate()->findOrFail((int) $item['deuda_id']);
+                $deuda = Deuda::query()->lockForUpdate()->findOrFail((string) $item['deuda_id']);
                 $montoAplicar = (int) $item['monto_cents'];
 
                 if (! in_array($deuda->estado, [DeudaEstado::Pendiente, DeudaEstado::ParcialmentePagada, DeudaEstado::EnVerificacion], true)) {
@@ -297,7 +297,7 @@ final class ReviewActionService
         });
     }
 
-    public function ignorarPago(int $pagoId, int $userId, string $motivo): PagoRecibido
+    public function ignorarPago(string $pagoId, string $userId, string $motivo): PagoRecibido
     {
         return DB::transaction(function () use ($pagoId, $userId, $motivo): PagoRecibido {
             $pago = PagoRecibido::query()->lockForUpdate()->findOrFail($pagoId);
@@ -345,7 +345,7 @@ final class ReviewActionService
         });
     }
 
-    public function deshacerPago(int $pagoId, int $userId, ?string $motivo = null): PagoRecibido
+    public function deshacerPago(string $pagoId, string $userId, ?string $motivo = null): PagoRecibido
     {
         return DB::transaction(function () use ($pagoId, $userId, $motivo): PagoRecibido {
             $pago = PagoRecibido::query()->lockForUpdate()->findOrFail($pagoId);

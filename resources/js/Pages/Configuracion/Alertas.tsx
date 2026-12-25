@@ -20,14 +20,14 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 
 interface UsuarioDestinatario {
-    id: number;
+    id: string;
     name: string;
     email: string;
     rol: string;
 }
 
 interface AlertaHistorialItem {
-    id: number;
+    id: string;
     asunto: string;
     evento_origen: string;
     canales: string[];
@@ -39,7 +39,7 @@ interface AlertasProps {
         correo_habilitado: boolean;
         correo_remitente_nombre: string;
         correo_remitente_email: string;
-        usuarios_destinatarios: number[];
+        usuarios_destinatarios: string[];
         correos_adicionales: string;
         telegram_habilitado: boolean;
         telegram_bot_token: string;
@@ -92,7 +92,7 @@ export default function AlertasConfig({ config, usuarios, historial, mailDriver 
         );
     };
 
-    const toggleUsuario = (userId: number) => {
+    const toggleUsuario = (userId: string) => {
         const exists = form.data.usuarios_destinatarios.includes(userId);
         form.setData(
             'usuarios_destinatarios',

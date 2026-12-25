@@ -1,10 +1,12 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { Download, Eye, FileSpreadsheet } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
+import { DataTableShell, TableEmptyRow, getRowNumber, useTableSelection } from '@/components/DataTableShell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -23,7 +25,6 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { PaginationBar } from '@/components/PaginationBar';
 import { formatFechaCorta, formatProveedorLabel, formatSoles } from '@/lib/utils';
 import type { PaginatedData } from '@/types';
 
@@ -31,7 +32,7 @@ interface ReportesProps {
     filtros: {
         desde: string;
         hasta: string;
-        cuenta_id: number | null;
+        cuenta_id: string | null;
         estado_pago: string;
     };
     resumen: {
@@ -51,19 +52,19 @@ interface ReportesProps {
         tasa_recaudacion: number;
     };
     porCuenta: Array<{
-        id: number;
+        id: string;
         nombre: string;
         proveedor: string;
         cobrado_cents: number;
         cantidad: number;
     }>;
     cuentas: Array<{
-        id: number;
+        id: string;
         nombre: string;
         proveedor: string;
     }>;
     pagos: PaginatedData<{
-        id: number;
+        id: string;
         fecha_pago: string;
         pagador_raw: string;
         cliente_nombre: string;
@@ -76,7 +77,7 @@ interface ReportesProps {
         motivo_revision: string;
     }>;
     deudas: PaginatedData<{
-        id: number;
+        id: string;
         cliente_nombre: string;
         cliente_documento: string;
         cliente_telefono: string;
@@ -119,6 +120,36 @@ export default function ReportesIndex({
     const [hasta, setHasta] = useState(filtros.hasta);
     const [cuentaId, setCuentaId] = useState(filtros.cuenta_id ? String(filtros.cuenta_id) : 'todas');
     const [estadoPago, setEstadoPago] = useState(filtros.estado_pago);
+    const [searchPagos, setSearchPagos] = useState('');
+    const [searchDeudas, setSearchDeudas] = useState('');
+
+    const filteredPagos = useMemo(() => {
+        const term = searchPagos.trim().toLowerCase();
+        if (!term) return pagos.data;
+        return pagos.data.filter(
+            (p) =>
+                p.pagador_raw.toLowerCase().includes(term) ||
+                p.cliente_nombre.toLowerCase().includes(term) ||
+                p.cuenta_nombre.toLowerCase().includes(term) ||
+                p.concepto.toLowerCase().includes(term)
+        );
+    }, [pagos.data, searchPagos]);
+
+    const filteredDeudas = useMemo(() => {
+        const term = searchDeudas.trim().toLowerCase();
+        if (!term) return deudas.data;
+        return deudas.data.filter(
+            (d) =>
+                d.cliente_nombre.toLowerCase().includes(term) ||
+                d.cliente_documento.toLowerCase().includes(term) ||
+                d.concepto.toLowerCase().includes(term)
+        );
+    }, [deudas.data, searchDeudas]);
+
+    const pagosSelection = useTableSelection(filteredPagos.map((p) => p.id));
+    const deudasSelection = useTableSelection(filteredDeudas.map((d) => d.id));
+    const cuentasSelection = useTableSelection(porCuenta.map((c) => c.id));
+    const cierreSelection = useTableSelection(cierreDiario.lineas.map((_, idx) => idx));
 
     const applyFilters = (nextDesde: string, nextHasta: string, nextCuenta = cuentaId, nextEstado = estadoPago) => {
         router.get(
@@ -179,7 +210,7 @@ export default function ReportesIndex({
                 <div className="flex items-center gap-2">
                     <Button asChild variant="outline" size="sm">
                         <a href={`/reportes/exportar/deudas?${deudasQuery}`}>
-                            <FileSpreadsheet className="h-3.5 w-3.5 text-orange-600" />
+                            <FileSpreadsheet className="h-3.5 w-3.5 text-zinc-700" />
                             Excel deudas
                         </a>
                     </Button>
@@ -307,12 +338,12 @@ export default function ReportesIndex({
                         </p>
                     </div>
 
-                    <div className="border-t border-neutral-200/80 p-5 sm:border-l lg:border-t-0 lg:border-l-0">
-                        <p className="text-xs font-medium text-neutral-500">Tasa de recaudación</p>
-                        <p className="mt-2 text-2xl font-bold tabular-nums text-orange-600">
+                    <div className="border-t border-zinc-200/80 p-5 sm:border-l lg:border-t-0 lg:border-l-0">
+                        <p className="text-xs font-medium text-zinc-500">Tasa de recaudación</p>
+                        <p className="mt-2 text-2xl font-bold tabular-nums text-zinc-900">
                             {resumen.tasa_recaudacion}%
                         </p>
-                        <p className="mt-1 text-xs text-neutral-500 tabular-nums">
+                        <p className="mt-1 text-xs text-zinc-500 tabular-nums">
                             En revisión: {formatSoles(resumen.en_revision_cents)}
                         </p>
                     </div>
@@ -334,197 +365,275 @@ export default function ReportesIndex({
                         </TabsTrigger>
                     </TabsList>
 
-                    <TabsContent value="cobranzas" className="space-y-3">
-                        <Card className="overflow-hidden">
-                            <CardContent className="p-0">
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead>Fecha</TableHead>
-                                            <TableHead>Pagador / Cliente</TableHead>
-                                            <TableHead>Cuenta</TableHead>
-                                            <TableHead>Estado</TableHead>
-                                            <TableHead className="text-right">Monto</TableHead>
-                                            <TableHead className="text-right">Acción</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {pagos.data.length === 0 ? (
-                                            <TableRow>
-                                                <TableCell colSpan={6} className="py-10 text-center text-xs text-neutral-500">
-                                                    No hay pagos en el rango seleccionado.
+                    <TabsContent value="cobranzas">
+                        <DataTableShell
+                            searchValue={searchPagos}
+                            onSearchChange={setSearchPagos}
+                            searchPlaceholder="Filtrar pagador, cliente o cuenta..."
+                            selectedCount={pagosSelection.selectedIds.length}
+                            onClearSelection={pagosSelection.clearSelection}
+                            paginated={pagos}
+                            itemLabel="pagos"
+                        >
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead className="w-10">
+                                            <Checkbox
+                                                checked={pagosSelection.allChecked}
+                                                onCheckedChange={(c) => pagosSelection.toggleAll(Boolean(c))}
+                                                aria-label="Seleccionar todos los pagos"
+                                            />
+                                        </TableHead>
+                                        <TableHead className="w-12">#</TableHead>
+                                        <TableHead>Fecha</TableHead>
+                                        <TableHead>Pagador / Cliente</TableHead>
+                                        <TableHead>Cuenta</TableHead>
+                                        <TableHead>Estado</TableHead>
+                                        <TableHead className="text-right">Monto</TableHead>
+                                        <TableHead className="text-right">Acciones</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {filteredPagos.length === 0 ? (
+                                        <TableEmptyRow
+                                            colSpan={8}
+                                            title="No hay pagos en el rango seleccionado"
+                                            description="Ajusta las fechas o el estado de pago para ver resultados."
+                                        />
+                                    ) : (
+                                        filteredPagos.map((pago, index) => {
+                                            const checked = pagosSelection.selectedIds.includes(pago.id);
+                                            return (
+                                            <TableRow key={pago.id} className={checked ? 'bg-zinc-100/70' : ''}>
+                                                <TableCell>
+                                                    <Checkbox
+                                                        checked={checked}
+                                                        onCheckedChange={() => pagosSelection.toggleRow(pago.id)}
+                                                        aria-label={`Seleccionar pago ${pago.id}`}
+                                                    />
+                                                </TableCell>
+                                                <TableCell className="text-xs tabular-nums text-zinc-400">
+                                                    {getRowNumber(index, pagos.from)}
+                                                </TableCell>
+                                                <TableCell className="text-xs text-zinc-500 tabular-nums">
+                                                    {pago.fecha_pago}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <p className="font-medium text-zinc-900">{pago.pagador_raw}</p>
+                                                    <p className="text-xs text-zinc-500">
+                                                        {pago.cliente_nombre !== '-'
+                                                            ? `${pago.cliente_nombre} · ${pago.concepto}`
+                                                            : 'Sin asignar'}
+                                                    </p>
+                                                </TableCell>
+                                                <TableCell>
+                                                    <div className="flex items-center gap-1.5">
+                                                        <span className="text-xs text-zinc-700">{pago.cuenta_nombre}</span>
+                                                        <Badge variant="outline">
+                                                            {formatProveedorLabel(pago.proveedor)}
+                                                        </Badge>
+                                                    </div>
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Badge
+                                                        variant={
+                                                            pago.estado === 'auto_conciliado' || pago.estado === 'asignado'
+                                                                ? 'success'
+                                                                : pago.estado === 'ignorado'
+                                                                  ? 'default'
+                                                                  : 'warning'
+                                                        }
+                                                    >
+                                                        {pago.estado === 'auto_conciliado'
+                                                            ? 'Automático'
+                                                            : pago.estado === 'asignado'
+                                                              ? 'Asignado'
+                                                              : pago.estado === 'ignorado'
+                                                                ? 'Ignorado'
+                                                                : 'En revisión'}
+                                                    </Badge>
+                                                </TableCell>
+                                                <TableCell className="text-right font-semibold tabular-nums text-zinc-900">
+                                                    {formatSoles(pago.monto_cents)}
+                                                </TableCell>
+                                                <TableCell className="text-right">
+                                                    <Button asChild size="sm" variant="outline">
+                                                        <Link href="/revision">
+                                                            <Eye className="h-3.5 w-3.5 text-zinc-700" />
+                                                            {pago.estado === 'en_revision' ? 'Conciliar' : 'Ver'}
+                                                        </Link>
+                                                    </Button>
                                                 </TableCell>
                                             </TableRow>
-                                        ) : (
-                                            pagos.data.map((pago) => (
-                                                <TableRow key={pago.id}>
-                                                    <TableCell className="text-xs text-neutral-500 tabular-nums">
-                                                        {pago.fecha_pago}
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <p className="font-medium text-neutral-900">{pago.pagador_raw}</p>
-                                                        <p className="text-xs text-neutral-500">
-                                                            {pago.cliente_nombre !== '-'
-                                                                ? `${pago.cliente_nombre} · ${pago.concepto}`
-                                                                : 'Sin asignar'}
-                                                        </p>
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <div className="flex items-center gap-1.5">
-                                                            <span className="text-xs text-neutral-700">{pago.cuenta_nombre}</span>
-                                                            <Badge variant="outline">
-                                                                {formatProveedorLabel(pago.proveedor)}
-                                                            </Badge>
-                                                        </div>
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <Badge
-                                                            variant={
-                                                                pago.estado === 'auto_conciliado' || pago.estado === 'asignado'
-                                                                    ? 'success'
-                                                                    : pago.estado === 'ignorado'
-                                                                      ? 'default'
-                                                                      : 'warning'
-                                                            }
-                                                        >
-                                                            {pago.estado === 'auto_conciliado'
-                                                                ? 'Automático'
-                                                                : pago.estado === 'asignado'
-                                                                  ? 'Asignado'
-                                                                  : pago.estado === 'ignorado'
-                                                                    ? 'Ignorado'
-                                                                    : 'En revisión'}
-                                                        </Badge>
-                                                    </TableCell>
-                                                    <TableCell className="text-right font-semibold tabular-nums text-neutral-900">
-                                                        {formatSoles(pago.monto_cents)}
-                                                    </TableCell>
-                                                    <TableCell className="text-right">
-                                                        <Button asChild size="sm" variant="outline">
-                                                            <Link href="/revision">
-                                                                <Eye className="h-3.5 w-3.5 text-blue-700" />
-                                                                {pago.estado === 'en_revision' ? 'Conciliar' : 'Ver'}
-                                                            </Link>
-                                                        </Button>
-                                                    </TableCell>
-                                                </TableRow>
-                                            ))
-                                        )}
-                                    </TableBody>
-                                </Table>
-                            </CardContent>
-                        </Card>
-                        <PaginationBar paginated={pagos} />
+                                            );
+                                        })
+                                    )}
+                                </TableBody>
+                            </Table>
+                        </DataTableShell>
                     </TabsContent>
 
-                    <TabsContent value="deudas" className="space-y-3">
-                        <Card className="overflow-hidden">
-                            <CardContent className="p-0">
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead>Cliente</TableHead>
-                                            <TableHead>Concepto</TableHead>
-                                            <TableHead>Vencimiento</TableHead>
-                                            <TableHead>Atraso</TableHead>
-                                            <TableHead>Estado</TableHead>
-                                            <TableHead className="text-right">Monto</TableHead>
-                                            <TableHead className="text-right">Acción</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {deudas.data.length === 0 ? (
-                                            <TableRow>
-                                                <TableCell colSpan={7} className="py-10 text-center text-xs text-neutral-500">
-                                                    No hay deudas con vencimiento en este período.
+                    <TabsContent value="deudas">
+                        <DataTableShell
+                            searchValue={searchDeudas}
+                            onSearchChange={setSearchDeudas}
+                            searchPlaceholder="Filtrar cliente, DNI o concepto..."
+                            selectedCount={deudasSelection.selectedIds.length}
+                            onClearSelection={deudasSelection.clearSelection}
+                            paginated={deudas}
+                            itemLabel="deudas"
+                        >
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead className="w-10">
+                                            <Checkbox
+                                                checked={deudasSelection.allChecked}
+                                                onCheckedChange={(c) => deudasSelection.toggleAll(Boolean(c))}
+                                                aria-label="Seleccionar todas las deudas"
+                                            />
+                                        </TableHead>
+                                        <TableHead className="w-12">#</TableHead>
+                                        <TableHead>Cliente</TableHead>
+                                        <TableHead>Concepto</TableHead>
+                                        <TableHead>Vencimiento</TableHead>
+                                        <TableHead>Atraso</TableHead>
+                                        <TableHead>Estado</TableHead>
+                                        <TableHead className="text-right">Monto</TableHead>
+                                        <TableHead className="text-right">Acciones</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {filteredDeudas.length === 0 ? (
+                                        <TableEmptyRow
+                                            colSpan={9}
+                                            title="No hay deudas con vencimiento en este período"
+                                            description="Amplía el rango de fechas para consultar más cuotas."
+                                        />
+                                    ) : (
+                                        filteredDeudas.map((deuda, index) => {
+                                            const checked = deudasSelection.selectedIds.includes(deuda.id);
+                                            return (
+                                            <TableRow key={deuda.id} className={checked ? 'bg-zinc-100/70' : ''}>
+                                                <TableCell>
+                                                    <Checkbox
+                                                        checked={checked}
+                                                        onCheckedChange={() => deudasSelection.toggleRow(deuda.id)}
+                                                        aria-label={`Seleccionar deuda ${deuda.id}`}
+                                                    />
+                                                </TableCell>
+                                                <TableCell className="text-xs tabular-nums text-zinc-400">
+                                                    {getRowNumber(index, deudas.from)}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <p className="font-medium text-zinc-900">{deuda.cliente_nombre}</p>
+                                                    <p className="text-xs text-zinc-500 tabular-nums">
+                                                        {deuda.cliente_documento !== '-' ? `DNI ${deuda.cliente_documento}` : 'Sin DNI'}
+                                                    </p>
+                                                </TableCell>
+                                                <TableCell>{deuda.concepto}</TableCell>
+                                                <TableCell className="text-xs text-zinc-600 tabular-nums">
+                                                    {formatFechaCorta(deuda.vencimiento)}
+                                                </TableCell>
+                                                <TableCell className="text-xs tabular-nums">
+                                                    {deuda.dias_atraso > 0 ? (
+                                                        <span className="font-semibold text-red-600">
+                                                            {deuda.dias_atraso} días
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-zinc-400">Al día</span>
+                                                    )}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Badge
+                                                        variant={
+                                                            deuda.estado === 'pagada'
+                                                                ? 'success'
+                                                                : deuda.dias_atraso > 0
+                                                                  ? 'destructive'
+                                                                  : deuda.estado === 'en_verificacion'
+                                                                    ? 'warning'
+                                                                    : 'default'
+                                                        }
+                                                    >
+                                                        {deuda.estado === 'pagada'
+                                                            ? 'Pagada'
+                                                            : deuda.dias_atraso > 0
+                                                              ? 'Vencida'
+                                                              : deuda.estado === 'en_verificacion'
+                                                                ? 'En verificación'
+                                                                : 'Pendiente'}
+                                                    </Badge>
+                                                </TableCell>
+                                                <TableCell className="text-right font-semibold tabular-nums text-zinc-900">
+                                                    {formatSoles(deuda.monto_cents)}
+                                                </TableCell>
+                                                <TableCell className="text-right">
+                                                    <Button asChild size="sm" variant="outline">
+                                                        <Link href={`/deudas/${deuda.id}`}>
+                                                            <Eye className="h-3.5 w-3.5 text-zinc-700" />
+                                                            Gestionar
+                                                        </Link>
+                                                    </Button>
                                                 </TableCell>
                                             </TableRow>
-                                        ) : (
-                                            deudas.data.map((deuda) => (
-                                                <TableRow key={deuda.id}>
-                                                    <TableCell>
-                                                        <p className="font-medium text-neutral-900">{deuda.cliente_nombre}</p>
-                                                        <p className="text-xs text-neutral-500 tabular-nums">
-                                                            {deuda.cliente_documento !== '-' ? `DNI ${deuda.cliente_documento}` : 'Sin DNI'}
-                                                        </p>
-                                                    </TableCell>
-                                                    <TableCell>{deuda.concepto}</TableCell>
-                                                    <TableCell className="text-xs text-neutral-600 tabular-nums">
-                                                        {formatFechaCorta(deuda.vencimiento)}
-                                                    </TableCell>
-                                                    <TableCell className="text-xs tabular-nums">
-                                                        {deuda.dias_atraso > 0 ? (
-                                                            <span className="font-semibold text-red-600">
-                                                                {deuda.dias_atraso} días
-                                                            </span>
-                                                        ) : (
-                                                            <span className="text-neutral-400">Al día</span>
-                                                        )}
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <Badge
-                                                            variant={
-                                                                deuda.estado === 'pagada'
-                                                                    ? 'success'
-                                                                    : deuda.dias_atraso > 0
-                                                                      ? 'destructive'
-                                                                      : deuda.estado === 'en_verificacion'
-                                                                        ? 'warning'
-                                                                        : 'default'
-                                                            }
-                                                        >
-                                                            {deuda.estado === 'pagada'
-                                                                ? 'Pagada'
-                                                                : deuda.dias_atraso > 0
-                                                                  ? 'Vencida'
-                                                                  : deuda.estado === 'en_verificacion'
-                                                                    ? 'En verificación'
-                                                                    : 'Pendiente'}
-                                                        </Badge>
-                                                    </TableCell>
-                                                    <TableCell className="text-right font-semibold tabular-nums text-neutral-900">
-                                                        {formatSoles(deuda.monto_cents)}
-                                                    </TableCell>
-                                                    <TableCell className="text-right">
-                                                        <Button asChild size="sm" variant="outline">
-                                                            <Link href={`/deudas/${deuda.id}`}>
-                                                                <Eye className="h-3.5 w-3.5 text-blue-700" />
-                                                                Gestionar
-                                                            </Link>
-                                                        </Button>
-                                                    </TableCell>
-                                                </TableRow>
-                                            ))
-                                        )}
-                                    </TableBody>
-                                </Table>
-                            </CardContent>
-                        </Card>
-                        <PaginationBar paginated={deudas} />
+                                            );
+                                        })
+                                    )}
+                                </TableBody>
+                            </Table>
+                        </DataTableShell>
                     </TabsContent>
 
                     <TabsContent value="cuentas">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle>Totales por cuenta receptora</CardTitle>
-                                <CardDescription>
-                                    Solo pagos conciliados en el rango de fechas seleccionado
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="p-0">
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead>Cuenta</TableHead>
-                                            <TableHead>Proveedor</TableHead>
-                                            <TableHead className="text-right">Pagos</TableHead>
-                                            <TableHead className="text-right">Total cobrado</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {porCuenta.map((cuenta) => (
-                                            <TableRow key={cuenta.id}>
-                                                <TableCell className="font-medium text-neutral-900">
+                        <DataTableShell
+                            title="Totales por cuenta receptora"
+                            description="Solo pagos conciliados en el rango de fechas seleccionado"
+                            selectedCount={cuentasSelection.selectedIds.length}
+                            onClearSelection={cuentasSelection.clearSelection}
+                            totalCount={porCuenta.length}
+                            itemLabel="cuentas"
+                        >
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead className="w-10">
+                                            <Checkbox
+                                                checked={cuentasSelection.allChecked}
+                                                onCheckedChange={(c) => cuentasSelection.toggleAll(Boolean(c))}
+                                                aria-label="Seleccionar todas las cuentas"
+                                            />
+                                        </TableHead>
+                                        <TableHead className="w-12">#</TableHead>
+                                        <TableHead>Cuenta</TableHead>
+                                        <TableHead>Proveedor</TableHead>
+                                        <TableHead className="text-right">Pagos</TableHead>
+                                        <TableHead className="text-right">Total cobrado</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {porCuenta.length === 0 ? (
+                                        <TableEmptyRow
+                                            colSpan={6}
+                                            title="Sin ingresos por cuenta en este período"
+                                        />
+                                    ) : (
+                                        porCuenta.map((cuenta, index) => {
+                                            const checked = cuentasSelection.selectedIds.includes(cuenta.id);
+                                            return (
+                                            <TableRow key={cuenta.id} className={checked ? 'bg-zinc-100/70' : ''}>
+                                                <TableCell>
+                                                    <Checkbox
+                                                        checked={checked}
+                                                        onCheckedChange={() => cuentasSelection.toggleRow(cuenta.id)}
+                                                        aria-label={`Seleccionar cuenta ${cuenta.nombre}`}
+                                                    />
+                                                </TableCell>
+                                                <TableCell className="text-xs tabular-nums text-zinc-400">
+                                                    {getRowNumber(index)}
+                                                </TableCell>
+                                                <TableCell className="font-medium text-zinc-900">
                                                     {cuenta.nombre}
                                                 </TableCell>
                                                 <TableCell>
@@ -532,76 +641,95 @@ export default function ReportesIndex({
                                                         {formatProveedorLabel(cuenta.proveedor)}
                                                     </Badge>
                                                 </TableCell>
-                                                <TableCell className="text-right tabular-nums text-neutral-600">
+                                                <TableCell className="text-right tabular-nums text-zinc-600">
                                                     {cuenta.cantidad}
                                                 </TableCell>
-                                                <TableCell className="text-right font-semibold tabular-nums text-neutral-900">
+                                                <TableCell className="text-right font-semibold tabular-nums text-zinc-900">
                                                     {formatSoles(cuenta.cobrado_cents)}
                                                 </TableCell>
                                             </TableRow>
-                                        ))}
-                                    </TableBody>
-                                </Table>
-                            </CardContent>
-                        </Card>
+                                            );
+                                        })
+                                    )}
+                                </TableBody>
+                            </Table>
+                        </DataTableShell>
                     </TabsContent>
 
                     <TabsContent value="cierre">
-                        <Card className="overflow-hidden border-zinc-200 bg-white">
-                            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-                                <div>
-                                    <CardTitle>Cierre de caja diario · {cierreDiario.fecha}</CardTitle>
-                                    <CardDescription className="tabular-nums">
-                                        Total recaudado: {formatSoles(cierreDiario.total_cents)} en{' '}
-                                        {cierreDiario.operaciones_count} operaciones (digital + caja manual)
-                                    </CardDescription>
-                                </div>
+                        <DataTableShell
+                            title={`Cierre de caja diario · ${cierreDiario.fecha}`}
+                            description={`Total recaudado: ${formatSoles(cierreDiario.total_cents)} en ${cierreDiario.operaciones_count} operaciones (digital + caja manual)`}
+                            toolbarRight={
                                 <Button asChild size="sm" variant="accent">
                                     <a href={`/reportes/exportar/cierre-diario?fecha=${cierreDiario.fecha}`}>
                                         <Download className="h-3.5 w-3.5" />
                                         Descargar cierre (.xlsx)
                                     </a>
                                 </Button>
-                            </CardHeader>
-                            <CardContent className="p-0">
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead>Canal / Método</TableHead>
-                                            <TableHead>Origen</TableHead>
-                                            <TableHead className="text-right">Operaciones</TableHead>
-                                            <TableHead className="text-right">Total</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {cierreDiario.lineas.length === 0 ? (
-                                            <TableRow>
-                                                <TableCell colSpan={4} className="py-10 text-center text-xs text-zinc-500">
-                                                    No hay ingresos registrados para el {cierreDiario.fecha}.
+                            }
+                            selectedCount={cierreSelection.selectedIds.length}
+                            onClearSelection={cierreSelection.clearSelection}
+                            totalCount={cierreDiario.lineas.length}
+                            itemLabel="canales"
+                        >
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead className="w-10">
+                                            <Checkbox
+                                                checked={cierreSelection.allChecked}
+                                                onCheckedChange={(c) => cierreSelection.toggleAll(Boolean(c))}
+                                                aria-label="Seleccionar todos los canales"
+                                            />
+                                        </TableHead>
+                                        <TableHead className="w-12">#</TableHead>
+                                        <TableHead>Canal / Método</TableHead>
+                                        <TableHead>Origen</TableHead>
+                                        <TableHead className="text-right">Operaciones</TableHead>
+                                        <TableHead className="text-right">Total</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {cierreDiario.lineas.length === 0 ? (
+                                        <TableEmptyRow
+                                            colSpan={6}
+                                            title={`No hay ingresos registrados para el ${cierreDiario.fecha}`}
+                                        />
+                                    ) : (
+                                        cierreDiario.lineas.map((linea, idx) => {
+                                            const checked = cierreSelection.selectedIds.includes(idx);
+                                            return (
+                                            <TableRow key={idx} className={checked ? 'bg-zinc-100/70' : ''}>
+                                                <TableCell>
+                                                    <Checkbox
+                                                        checked={checked}
+                                                        onCheckedChange={() => cierreSelection.toggleRow(idx)}
+                                                        aria-label={`Seleccionar canal ${linea.canal}`}
+                                                    />
+                                                </TableCell>
+                                                <TableCell className="text-xs tabular-nums text-zinc-400">
+                                                    {getRowNumber(idx)}
+                                                </TableCell>
+                                                <TableCell className="font-semibold text-zinc-900">
+                                                    {linea.canal}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Badge variant="outline">{linea.origen}</Badge>
+                                                </TableCell>
+                                                <TableCell className="text-right tabular-nums text-zinc-600">
+                                                    {linea.cantidad}
+                                                </TableCell>
+                                                <TableCell className="text-right font-bold tabular-nums text-emerald-700">
+                                                    {formatSoles(linea.total_cents)}
                                                 </TableCell>
                                             </TableRow>
-                                        ) : (
-                                            cierreDiario.lineas.map((linea, idx) => (
-                                                <TableRow key={idx}>
-                                                    <TableCell className="font-semibold text-zinc-900">
-                                                        {linea.canal}
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <Badge variant="outline">{linea.origen}</Badge>
-                                                    </TableCell>
-                                                    <TableCell className="text-right tabular-nums text-zinc-600">
-                                                        {linea.cantidad}
-                                                    </TableCell>
-                                                    <TableCell className="text-right font-bold tabular-nums text-emerald-700">
-                                                        {formatSoles(linea.total_cents)}
-                                                    </TableCell>
-                                                </TableRow>
-                                            ))
-                                        )}
-                                    </TableBody>
-                                </Table>
-                            </CardContent>
-                        </Card>
+                                            );
+                                        })
+                                    )}
+                                </TableBody>
+                            </Table>
+                        </DataTableShell>
                     </TabsContent>
                 </Tabs>
             </div>

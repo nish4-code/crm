@@ -264,8 +264,8 @@ class ClienteController extends Controller
 
         $summary = $this->excelImportService->importClientes(
             file: $request->file('archivo'),
-            empresaId: (int) $request->user()->empresa_id,
-            userId: (int) $request->user()->id,
+            empresaId: (string) $request->user()->empresa_id,
+            userId: (string) $request->user()->id,
         );
 
         $message = "Importación completada: {$summary['creados']} nuevos, {$summary['actualizados']} actualizados.";

@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Middleware\AuthenticateDispositivo;
+use App\Http\Middleware\AuthenticateEmpresaApi;
 use App\Http\Middleware\EnsureEmpresaContext;
+use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -22,7 +24,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'auth.dispositivo' => AuthenticateDispositivo::class,
+            'auth.empresa.api' => AuthenticateEmpresaApi::class,
             'empresa.context' => EnsureEmpresaContext::class,
+            'permiso' => EnsurePermission::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

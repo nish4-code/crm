@@ -116,16 +116,16 @@ class SuscripcionController extends Controller
     public function storeSuscripcion(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'cliente_id' => ['required', 'integer'],
-            'plan_id' => ['required', 'integer'],
+            'cliente_id' => ['required', 'uuid'],
+            'plan_id' => ['required', 'uuid'],
             'fecha_inicio' => ['required', 'date'],
             'proximo_vencimiento' => ['required', 'date'],
             'dia_vencimiento' => ['required', 'integer', 'min:1', 'max:28'],
             'monto_personalizado_soles' => ['nullable', 'string'],
         ]);
 
-        $cliente = Cliente::query()->findOrFail((int) $validated['cliente_id']);
-        $plan = Plan::query()->findOrFail((int) $validated['plan_id']);
+        $cliente = Cliente::query()->findOrFail((string) $validated['cliente_id']);
+        $plan = Plan::query()->findOrFail((string) $validated['plan_id']);
 
         $montoPersonalizado = isset($validated['monto_personalizado_soles']) && trim($validated['monto_personalizado_soles']) !== ''
             ? MoneyParser::solesToCents($validated['monto_personalizado_soles'])

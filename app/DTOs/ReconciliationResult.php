@@ -12,6 +12,6 @@ final readonly class ReconciliationResult
         public PagoRecibido $pago,
         public PagoEstado $estado,
         public ?MotivoRevision $motivoRevision = null,
-        public ?int $deudaId = null,
+        public ?string $deudaId = null,
     ) {}
 }

@@ -22,7 +22,7 @@ class ReporteController extends Controller
         $desde = $request->string('desde')->toString() ?: $now->startOfMonth()->format('Y-m-d');
         $hasta = $request->string('hasta')->toString() ?: $now->format('Y-m-d');
         $cuentaId = $request->filled('cuenta_id') && $request->string('cuenta_id')->toString() !== 'todas'
-            ? (int) $request->input('cuenta_id')
+            ? $request->string('cuenta_id')->toString()
             : null;
         $estadoPago = $request->string('estado_pago')->toString() ?: 'todos';
 
@@ -37,7 +37,7 @@ class ReporteController extends Controller
         $desde = $request->string('desde')->toString() ?: $now->startOfMonth()->format('Y-m-d');
         $hasta = $request->string('hasta')->toString() ?: $now->format('Y-m-d');
         $cuentaId = $request->filled('cuenta_id') && $request->string('cuenta_id')->toString() !== 'todas'
-            ? (int) $request->input('cuenta_id')
+            ? $request->string('cuenta_id')->toString()
             : null;
         $estadoPago = $request->string('estado_pago')->toString() ?: 'todos';
 

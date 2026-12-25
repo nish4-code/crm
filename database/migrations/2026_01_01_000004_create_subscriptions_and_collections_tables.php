@@ -9,8 +9,8 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('planes', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('empresa_id')->constrained('empresas')->restrictOnDelete();
+            $table->uuid('id')->primary();
+            $table->foreignUuid('empresa_id')->constrained('empresas')->restrictOnDelete();
             $table->string('nombre', 140);
             $table->text('descripcion')->nullable();
             $table->bigInteger('monto_cents');
@@ -23,10 +23,10 @@ return new class extends Migration
         });
 
         Schema::create('suscripciones', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('empresa_id')->constrained('empresas')->restrictOnDelete();
-            $table->foreignId('cliente_id')->constrained('clientes')->restrictOnDelete();
-            $table->foreignId('plan_id')->constrained('planes')->restrictOnDelete();
+            $table->uuid('id')->primary();
+            $table->foreignUuid('empresa_id')->constrained('empresas')->restrictOnDelete();
+            $table->foreignUuid('cliente_id')->constrained('clientes')->restrictOnDelete();
+            $table->foreignUuid('plan_id')->constrained('planes')->restrictOnDelete();
             $table->string('estado', 20)->default('activa');
             $table->date('fecha_inicio');
             $table->date('proximo_vencimiento');
@@ -38,12 +38,12 @@ return new class extends Migration
         });
 
         Schema::table('deudas', function (Blueprint $table): void {
-            $table->foreignId('suscripcion_id')->nullable()->after('cliente_id')->constrained('suscripciones')->nullOnDelete();
+            $table->foreignUuid('suscripcion_id')->nullable()->after('cliente_id')->constrained('suscripciones')->nullOnDelete();
         });
 
         Schema::create('plantillas_notificacion', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('empresa_id')->constrained('empresas')->restrictOnDelete();
+            $table->uuid('id')->primary();
+            $table->foreignUuid('empresa_id')->constrained('empresas')->restrictOnDelete();
             $table->string('nombre', 120);
             $table->string('canal', 20)->default('whatsapp');
             $table->string('evento', 30)->default('recordatorio_previo');
@@ -55,17 +55,17 @@ return new class extends Migration
         });
 
         Schema::create('notificaciones_cobranza', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('empresa_id')->constrained('empresas')->restrictOnDelete();
-            $table->foreignId('cliente_id')->constrained('clientes')->cascadeOnDelete();
-            $table->foreignId('deuda_id')->nullable()->constrained('deudas')->nullOnDelete();
+            $table->uuid('id')->primary();
+            $table->foreignUuid('empresa_id')->constrained('empresas')->restrictOnDelete();
+            $table->foreignUuid('cliente_id')->constrained('clientes')->cascadeOnDelete();
+            $table->foreignUuid('deuda_id')->nullable()->constrained('deudas')->nullOnDelete();
             $table->string('canal', 20);
             $table->string('destino', 120);
             $table->text('mensaje');
             $table->string('estado', 20)->default('enviada');
             $table->text('respuesta_proveedor')->nullable();
             $table->timestampTz('enviada_at')->nullable();
-            $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->foreignUuid('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestampsTz();
             $table->index(['empresa_id', 'created_at'], 'idx_notif_cobranza_empresa');
         });

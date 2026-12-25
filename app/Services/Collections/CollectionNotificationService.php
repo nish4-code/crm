@@ -30,7 +30,7 @@ final class CollectionNotificationService
         ?Deuda $deuda,
         string $canal,
         string $mensaje,
-        ?int $userId = null,
+        ?string $userId = null,
     ): NotificacionCobranza {
         $destino = $canal === 'email'
             ? ($cliente->notas ?: 'sin-correo')

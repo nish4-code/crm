@@ -11,7 +11,7 @@ use Throwable;
 
 final class PaymentAlertService
 {
-    public function notifyPaymentEvent(int $empresaId, string $evento, array $datos): void
+    public function notifyPaymentEvent(string $empresaId, string $evento, array $datos): void
     {
         $config = ConfiguracionAlerta::withoutGlobalScope('empresa')
             ->where('empresa_id', $empresaId)
@@ -75,7 +75,7 @@ final class PaymentAlertService
     {
         $emails = [];
 
-        $userIds = array_values(array_filter(array_map('intval', $config->usuarios_destinatarios ?? [])));
+        $userIds = array_values(array_filter(array_map('strval', $config->usuarios_destinatarios ?? [])));
         if ($userIds !== []) {
             $userEmails = User::query()
                 ->where('empresa_id', $config->empresa_id)

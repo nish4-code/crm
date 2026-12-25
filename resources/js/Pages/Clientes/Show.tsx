@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
     DialogFooter,
@@ -40,7 +41,7 @@ import { formatFechaCorta, formatSoles } from '@/lib/utils';
 
 interface ClienteShowProps {
     cliente: {
-        id: number;
+        id: string;
         nombre_completo: string;
         documento: string | null;
         telefono: string | null;
@@ -49,7 +50,7 @@ interface ClienteShowProps {
         saldo_favor_cents: number;
         portal_url: string | null;
         aliases: Array<{
-            id: number;
+            id: string;
             alias_original: string;
             alias_normalizado: string;
             origen: string;
@@ -62,7 +63,7 @@ interface ClienteShowProps {
         suscripciones_activas: number;
     };
     deudas: Array<{
-        id: number;
+        id: string;
         concepto: string;
         monto_cents: number;
         monto_pagado_cents: number;
@@ -72,7 +73,7 @@ interface ClienteShowProps {
         estado: string;
     }>;
     suscripciones: Array<{
-        id: number;
+        id: string;
         plan_nombre: string;
         periodicidad: string;
         monto_cents: number;
@@ -80,7 +81,7 @@ interface ClienteShowProps {
         proximo_vencimiento: string;
     }>;
     notificaciones: Array<{
-        id: number;
+        id: string;
         canal: string;
         destino: string;
         mensaje: string;
@@ -147,7 +148,7 @@ export default function ClientesShow({
         toast.success('Enlace del portal copiado.');
     };
 
-    const sendWhatsAppDeuda = (deudaId: number) => {
+    const sendWhatsAppDeuda = (deudaId: string) => {
         router.post(`/cobranza/deudas/${deudaId}/recordatorio`, { canal: 'whatsapp' }, { preserveScroll: true });
     };
 
@@ -185,45 +186,50 @@ export default function ClientesShow({
                             </Button>
                         </DialogTrigger>
                         <DialogContent>
-                            <DialogHeader>
+                            <DialogHeader
+                                icon={<Plus className="h-4 w-4" />}
+                                badge="Cartera"
+                            >
                                 <DialogTitle>Nueva deuda para {cliente.nombre_completo}</DialogTitle>
                                 <DialogDescription>
                                     Registra una cuota directamente en la cartera de este cliente.
                                 </DialogDescription>
                             </DialogHeader>
-                            <form onSubmit={handleCreateDeuda} className="space-y-4">
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="cli-deuda-concepto">Concepto</Label>
-                                    <Input
-                                        id="cli-deuda-concepto"
-                                        placeholder="Ej. Mensualidad marzo"
-                                        value={deudaForm.data.concepto}
-                                        onChange={(e) => deudaForm.setData('concepto', e.target.value)}
-                                        required
-                                    />
-                                </div>
-                                <div className="grid grid-cols-2 gap-3">
+                            <form onSubmit={handleCreateDeuda}>
+                                <DialogBody>
                                     <div className="space-y-1.5">
-                                        <Label htmlFor="cli-deuda-monto">Monto (S/)</Label>
+                                        <Label htmlFor="cli-deuda-concepto">Concepto</Label>
                                         <Input
-                                            id="cli-deuda-monto"
-                                            placeholder="80.00"
-                                            value={deudaForm.data.monto_soles}
-                                            onChange={(e) => deudaForm.setData('monto_soles', e.target.value)}
+                                            id="cli-deuda-concepto"
+                                            placeholder="Ej. Mensualidad marzo"
+                                            value={deudaForm.data.concepto}
+                                            onChange={(e) => deudaForm.setData('concepto', e.target.value)}
                                             required
                                         />
                                     </div>
-                                    <div className="space-y-1.5">
-                                        <Label htmlFor="cli-deuda-venc">Vencimiento</Label>
-                                        <Input
-                                            id="cli-deuda-venc"
-                                            type="date"
-                                            value={deudaForm.data.vencimiento}
-                                            onChange={(e) => deudaForm.setData('vencimiento', e.target.value)}
-                                            required
-                                        />
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="cli-deuda-monto">Monto (S/)</Label>
+                                            <Input
+                                                id="cli-deuda-monto"
+                                                placeholder="80.00"
+                                                value={deudaForm.data.monto_soles}
+                                                onChange={(e) => deudaForm.setData('monto_soles', e.target.value)}
+                                                required
+                                            />
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="cli-deuda-venc">Vencimiento</Label>
+                                            <Input
+                                                id="cli-deuda-venc"
+                                                type="date"
+                                                value={deudaForm.data.vencimiento}
+                                                onChange={(e) => deudaForm.setData('vencimiento', e.target.value)}
+                                                required
+                                            />
+                                        </div>
                                     </div>
-                                </div>
+                                </DialogBody>
                                 <DialogFooter>
                                     <Button type="button" variant="outline" onClick={() => setNewDebtOpen(false)}>
                                         Cancelar

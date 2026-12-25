@@ -458,4 +458,70 @@ class EnterprisePhasesTest extends TestCase
             'evento' => 'alerta.enviada',
         ]);
     }
+
+    public function test_v2_public_api_cash_shift_receipt_voucher_and_superadmin(): void
+    {
+        $plainApiToken = 'kbr_test_public_api_token_1234567890';
+        \App\Models\ApiTokenEmpresa::query()->create([
+            'empresa_id' => $this->empresa->id,
+            'nombre' => 'ERP Test',
+            'token_hash' => hash('sha256', $plainApiToken),
+            'token_prefix' => substr($plainApiToken, 0, 14),
+            'permisos' => ['clientes:rw', 'deudas:rw', 'pagos:r'],
+            'activo' => true,
+        ]);
+
+        $createdClient = $this->withToken($plainApiToken)
+            ->postJson('/api/v1/clientes', [
+                'nombre_completo' => 'Cliente API Externo',
+                'documento' => '48112233',
+            ])
+            ->assertCreated();
+
+        $clienteId = (string) $createdClient->json('data.id');
+
+        $createdDebt = $this->withToken($plainApiToken)
+            ->postJson('/api/v1/deudas', [
+                'cliente_id' => $clienteId,
+                'concepto' => 'Cuota API',
+                'monto_cents' => 12500,
+                'vencimiento' => '2026-07-15',
+            ])
+            ->assertCreated();
+
+        $deudaId = (string) $createdDebt->json('data.id');
+        $this->withToken($plainApiToken)->getJson('/api/v1/pagos')->assertOk();
+
+        $this->actingAs($this->user)->get("/deudas/{$deudaId}/recibo")->assertOk();
+
+        $this->actingAs($this->user)
+            ->post('/caja/abrir', ['monto_inicial_soles' => '100.00'])
+            ->assertRedirect();
+
+        $turno = \App\Models\TurnoCaja::withoutGlobalScope('empresa')->firstOrFail();
+
+        $this->actingAs($this->user)
+            ->post("/caja/{$turno->id}/cerrar", ['efectivo_contado_soles' => '100.00'])
+            ->assertRedirect();
+
+        $this->assertSame('cerrado', $turno->fresh()->estado);
+        $this->assertSame(0, $turno->fresh()->diferencia_cents);
+
+        $cliente = Cliente::withoutGlobalScope('empresa')->findOrFail($clienteId);
+        $this->post("/portal/{$cliente->portal_token}/voucher", [
+            'canal' => 'yape',
+            'numero_operacion' => '00991122',
+            'monto_soles' => '125.00',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('vouchers_portal', [
+            'empresa_id' => $this->empresa->id,
+            'cliente_id' => $clienteId,
+            'numero_operacion' => '00991122',
+            'monto_cents' => 12500,
+        ]);
+
+        $this->actingAs($this->user)->get('/superadmin')->assertOk();
+        $this->artisan('crm:procesar-cobranza')->assertSuccessful();
+    }
 }

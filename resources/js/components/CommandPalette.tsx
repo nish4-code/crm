@@ -30,13 +30,13 @@ interface CommandPaletteProps {
 }
 
 interface ClienteSearchItem {
-    id: number;
+    id: string;
     nombre_completo: string;
     documento: string | null;
 }
 
 interface DeudaSearchItem {
-    id: number;
+    id: string;
     concepto: string;
     monto_cents: number;
     saldo_pendiente_cents?: number;

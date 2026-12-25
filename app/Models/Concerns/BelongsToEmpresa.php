@@ -5,11 +5,13 @@ namespace App\Models\Concerns;
 use App\Models\Empresa;
 use App\Support\EmpresaContext;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 trait BelongsToEmpresa
 {
+    use HasUuids;
     protected static function bootBelongsToEmpresa(): void
     {
         static::addGlobalScope('empresa', function (Builder $builder): void {

@@ -27,7 +27,7 @@ class DatabaseSeeder extends Seeder
         $engine = app(ReconciliationEngine::class);
 
         $empresa = Empresa::query()->create([
-            'nombre' => 'Fibra Norte Peru',
+            'nombre' => 'Fibra Norte Perú',
             'slug' => 'fibra-norte-peru',
             'activo' => true,
         ]);
@@ -37,7 +37,7 @@ class DatabaseSeeder extends Seeder
             'name' => 'Carlos Mendoza',
             'email' => 'admin@fibranorte.pe',
             'password' => Hash::make('password'),
-            'rol' => 'admin',
+            'rol' => 'superadmin',
             'activo' => true,
         ]);
 

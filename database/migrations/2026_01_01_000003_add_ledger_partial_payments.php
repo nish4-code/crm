@@ -49,14 +49,14 @@ return new class extends Migration
             ]);
 
         Schema::create('pago_aplicaciones', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('empresa_id')->constrained('empresas')->restrictOnDelete();
-            $table->foreignId('pago_recibido_id')->constrained('pagos_recibidos')->cascadeOnDelete();
-            $table->foreignId('deuda_id')->nullable()->constrained('deudas')->nullOnDelete();
-            $table->foreignId('cliente_id')->nullable()->constrained('clientes')->nullOnDelete();
+            $table->uuid('id')->primary();
+            $table->foreignUuid('empresa_id')->constrained('empresas')->restrictOnDelete();
+            $table->foreignUuid('pago_recibido_id')->constrained('pagos_recibidos')->cascadeOnDelete();
+            $table->foreignUuid('deuda_id')->nullable()->constrained('deudas')->nullOnDelete();
+            $table->foreignUuid('cliente_id')->nullable()->constrained('clientes')->nullOnDelete();
             $table->bigInteger('monto_aplicado_cents');
             $table->string('tipo', 30)->default('aplicacion');
-            $table->foreignId('usuario_id')->nullable()->constrained('users')->nullOnDelete();
+            $table->foreignUuid('usuario_id')->nullable()->constrained('users')->nullOnDelete();
             $table->text('notas')->nullable();
             $table->timestampsTz();
             $table->index(['empresa_id', 'pago_recibido_id'], 'idx_pago_aplicaciones_pago');

@@ -123,7 +123,7 @@ export function NotificationsBell({ onPendingCountChange }: NotificationsBellPro
                 >
                     <Bell className="h-4 w-4" />
                     {unreadCount > 0 && (
-                        <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-600 px-1 text-[10px] font-bold text-white tabular-nums">
+                        <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-zinc-900 px-1 text-[10px] font-bold text-white tabular-nums">
                             {unreadCount > 9 ? '9+' : unreadCount}
                         </span>
                     )}
@@ -157,7 +157,7 @@ export function NotificationsBell({ onPendingCountChange }: NotificationsBellPro
                                 className="h-7 px-2 text-[11px]"
                                 onClick={() => void markAllRead()}
                             >
-                                <CheckCheck className="h-3.5 w-3.5 text-emerald-600" />
+                                <CheckCheck className="h-3.5 w-3.5 text-zinc-700" />
                                 Leer todo
                             </Button>
                         )}
@@ -177,7 +177,7 @@ export function NotificationsBell({ onPendingCountChange }: NotificationsBellPro
                                 onClick={() => setOpen(false)}
                                 className={cn(
                                     'flex items-start gap-3 px-3.5 py-2.5 transition-colors hover:bg-zinc-50',
-                                    !item.leida ? 'bg-emerald-50/40' : ''
+                                    !item.leida ? 'bg-zinc-100/70' : ''
                                 )}
                             >
                                 <div className="mt-0.5 shrink-0">{renderIcon(item.tipo)}</div>
@@ -187,7 +187,7 @@ export function NotificationsBell({ onPendingCountChange }: NotificationsBellPro
                                             {item.titulo}
                                         </p>
                                         {!item.leida && (
-                                            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600" />
+                                            <span className="h-2 w-2 shrink-0 rounded-full bg-zinc-900" />
                                         )}
                                     </div>
                                     <p className="truncate text-[11px] text-zinc-600">{item.detalle}</p>

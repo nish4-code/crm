@@ -1,10 +1,10 @@
 export interface AuthUser {
-    id: number;
+    id: string;
     name: string;
     email: string;
     rol: string;
     densidad_tabla?: 'comoda' | 'compacta';
-    empresa_id: number;
+    empresa_id: string;
     empresa_nombre: string | null;
 }
 
@@ -41,7 +41,7 @@ export interface SharedProps {
     flash: {
         success: string | null;
         error: string | null;
-        undo_pago_id: number | null;
+        undo_pago_id: string | null;
         generated_token: string | null;
         generated_device_name: string | null;
         import_summary: ImportSummary | null;

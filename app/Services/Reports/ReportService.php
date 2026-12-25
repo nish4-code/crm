@@ -21,7 +21,7 @@ final class ReportService
     public function buildData(
         string $desde,
         string $hasta,
-        ?int $cuentaId = null,
+        ?string $cuentaId = null,
         ?string $estadoPago = null,
     ): array {
         $tz = 'America/Lima';
@@ -198,7 +198,7 @@ final class ReportService
     public function exportCobranzasExcel(
         string $desde,
         string $hasta,
-        ?int $cuentaId = null,
+        ?string $cuentaId = null,
         ?string $estadoPago = null,
     ): StreamedResponse {
         $tz = 'America/Lima';
@@ -367,7 +367,7 @@ final class ReportService
     private function basePagosQuery(
         CarbonImmutable $inicio,
         CarbonImmutable $fin,
-        ?int $cuentaId = null,
+        ?string $cuentaId = null,
         ?string $estadoPago = null,
     ): Builder {
         return PagoRecibido::query()
@@ -389,7 +389,7 @@ final class ReportService
         CarbonImmutable $inicio,
         CarbonImmutable $fin,
         string $hoyDate,
-        ?int $cuentaId = null,
+        ?string $cuentaId = null,
         ?string $estadoPago = null,
     ): array {
         $auto = PagoEstado::AutoConciliado->value;
@@ -461,7 +461,7 @@ final class ReportService
     private function computePorCuenta(
         CarbonImmutable $inicio,
         CarbonImmutable $fin,
-        ?int $cuentaId,
+        ?string $cuentaId,
         ?string $estadoPago,
         $cuentas,
     ): array {

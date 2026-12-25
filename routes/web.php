@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Web\AlertaConfigController;
 use App\Http\Controllers\Web\AuthController;
+use App\Http\Controllers\Web\CajaController;
 use App\Http\Controllers\Web\ClienteController;
 use App\Http\Controllers\Web\CobranzaController;
 use App\Http\Controllers\Web\CuentaDispositivoController;
@@ -12,15 +13,19 @@ use App\Http\Controllers\Web\IntegracionController;
 use App\Http\Controllers\Web\NotificacionFeedController;
 use App\Http\Controllers\Web\PerfilController;
 use App\Http\Controllers\Web\PortalClienteController;
+use App\Http\Controllers\Web\ReciboController;
 use App\Http\Controllers\Web\ReporteController;
 use App\Http\Controllers\Web\RevisionController;
 use App\Http\Controllers\Web\SearchController;
 use App\Http\Controllers\Web\SistemaController;
+use App\Http\Controllers\Web\SuperadminController;
 use App\Http\Controllers\Web\SuscripcionController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => redirect()->route('dashboard'));
 Route::get('/portal/{token}', [PortalClienteController::class, 'show'])->name('portal.show');
+Route::post('/portal/{token}/voucher', [PortalClienteController::class, 'storeVoucher'])->name('portal.voucher');
+Route::get('/portal/{token}/recibo/{deudaId}', [ReciboController::class, 'showPublic'])->name('portal.recibo');
 
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
@@ -48,6 +53,7 @@ Route::middleware(['auth', 'empresa.context'])->group(function (): void {
     Route::post('/revision/{pago}/aplicar-multiple', [RevisionController::class, 'aplicarMultiple'])->name('revision.aplicar_multiple');
     Route::post('/revision/{pago}/ignorar', [RevisionController::class, 'ignorar'])->name('revision.ignorar');
     Route::post('/revision/{pago}/deshacer', [RevisionController::class, 'deshacer'])->name('revision.deshacer');
+    Route::post('/revision/importar-extracto', [RevisionController::class, 'importarExtracto'])->name('revision.importar_extracto');
 
     Route::get('/clientes', [ClienteController::class, 'index'])->name('clientes.index');
     Route::post('/clientes', [ClienteController::class, 'store'])->name('clientes.store');
@@ -68,6 +74,11 @@ Route::middleware(['auth', 'empresa.context'])->group(function (): void {
     Route::put('/deudas/{deuda}', [DeudaController::class, 'update'])->name('deudas.update');
     Route::post('/deudas/{deuda}/pagar-manual', [DeudaController::class, 'pagarManual'])->name('deudas.pagar_manual');
     Route::patch('/deudas/{deuda}/anular', [DeudaController::class, 'anular'])->name('deudas.anular');
+    Route::get('/deudas/{deuda}/recibo', [ReciboController::class, 'show'])->name('deudas.recibo');
+
+    Route::get('/caja', [CajaController::class, 'index'])->name('caja.index');
+    Route::post('/caja/abrir', [CajaController::class, 'abrir'])->name('caja.abrir');
+    Route::post('/caja/{turno}/cerrar', [CajaController::class, 'cerrar'])->name('caja.cerrar');
 
     Route::get('/suscripciones', [SuscripcionController::class, 'index'])->name('suscripciones.index');
     Route::post('/suscripciones/planes', [SuscripcionController::class, 'storePlan'])->name('suscripciones.planes.store');
@@ -104,6 +115,12 @@ Route::middleware(['auth', 'empresa.context'])->group(function (): void {
     Route::patch('/configuracion/integraciones/webhooks/{webhook}/toggle', [IntegracionController::class, 'toggleWebhook'])->name('configuracion.integraciones.webhooks.toggle');
     Route::post('/configuracion/integraciones/webhooks/{webhook}/test', [IntegracionController::class, 'testWebhook'])->name('configuracion.integraciones.webhooks.test');
     Route::delete('/configuracion/integraciones/webhooks/{webhook}', [IntegracionController::class, 'destroyWebhook'])->name('configuracion.integraciones.webhooks.destroy');
+    Route::post('/configuracion/integraciones/api-tokens', [IntegracionController::class, 'storeApiToken'])->name('configuracion.integraciones.tokens.store');
+    Route::delete('/configuracion/integraciones/api-tokens/{apiToken}', [IntegracionController::class, 'destroyApiToken'])->name('configuracion.integraciones.tokens.destroy');
+
+    Route::get('/superadmin', [SuperadminController::class, 'index'])->name('superadmin.index');
+    Route::post('/superadmin/empresas', [SuperadminController::class, 'storeEmpresa'])->name('superadmin.empresas.store');
+    Route::patch('/superadmin/empresas/{empresa}/toggle', [SuperadminController::class, 'toggleEmpresa'])->name('superadmin.empresas.toggle');
 
     Route::get('/configuracion/alertas', [AlertaConfigController::class, 'index'])->name('configuracion.alertas');
     Route::put('/configuracion/alertas', [AlertaConfigController::class, 'update'])->name('configuracion.alertas.update');

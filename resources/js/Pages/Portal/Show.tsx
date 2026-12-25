@@ -1,7 +1,18 @@
-import { Head } from '@inertiajs/react';
-import { Wallet } from 'lucide-react';
+import { Head, useForm, usePage } from '@inertiajs/react';
+import { Printer, Send, Wallet } from 'lucide-react';
+import type { FormEvent } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import {
     Table,
     TableBody,
@@ -11,9 +22,10 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { formatFechaCorta, formatSoles } from '@/lib/utils';
+import type { SharedProps } from '@/types';
 
 interface PortalDeuda {
-    id: number;
+    id: string;
     concepto: string;
     monto_cents: number;
     monto_pagado_cents: number;
@@ -25,6 +37,7 @@ interface PortalDeuda {
 }
 
 interface PortalProps {
+    token: string;
     empresa: {
         nombre: string;
         ruc: string | null;
@@ -38,7 +51,22 @@ interface PortalProps {
     deudas: PortalDeuda[];
 }
 
-export default function PortalShow({ empresa, cliente, pendienteCents, deudas }: PortalProps) {
+export default function PortalShow({ token, empresa, cliente, pendienteCents, deudas }: PortalProps) {
+    const { props } = usePage<SharedProps>();
+    const voucherForm = useForm({
+        canal: 'yape',
+        numero_operacion: '',
+        monto_soles: '',
+        notas: '',
+    });
+
+    const handleSendVoucher = (event: FormEvent) => {
+        event.preventDefault();
+        voucherForm.post(`/portal/${token}/voucher`, {
+            preserveScroll: true,
+            onSuccess: () => voucherForm.reset('numero_operacion', 'monto_soles', 'notas'),
+        });
+    };
     return (
         <div className="min-h-screen bg-[#f8f8f7] px-4 py-8 text-neutral-900">
             <Head title={`Kobra · Estado de cuenta - ${cliente.nombre_completo}`} />
@@ -104,12 +132,13 @@ export default function PortalShow({ empresa, cliente, pendienteCents, deudas }:
                                     <TableHead>Estado</TableHead>
                                     <TableHead className="text-right">Monto</TableHead>
                                     <TableHead className="text-right">Saldo</TableHead>
+                                    <TableHead className="text-right">Recibo</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                                 {deudas.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={5} className="py-10 text-center text-xs text-neutral-500">
+                                        <TableCell colSpan={6} className="py-10 text-center text-xs text-neutral-500">
                                             No tienes cuotas registradas.
                                         </TableCell>
                                     </TableRow>
@@ -149,11 +178,86 @@ export default function PortalShow({ empresa, cliente, pendienteCents, deudas }:
                                             <TableCell className="text-right font-bold tabular-nums text-neutral-900">
                                                 {formatSoles(deuda.saldo_pendiente_cents)}
                                             </TableCell>
+                                            <TableCell className="text-right">
+                                                {deuda.monto_pagado_cents > 0 && (
+                                                    <Button asChild size="sm" variant="outline">
+                                                        <a
+                                                            href={`/portal/${token}/recibo/${deuda.id}`}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                        >
+                                                            <Printer className="h-3.5 w-3.5" />
+                                                            Recibo
+                                                        </a>
+                                                    </Button>
+                                                )}
+                                            </TableCell>
                                         </TableRow>
                                     ))
                                 )}
                             </TableBody>
                         </Table>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader className="pb-3">
+                        <CardTitle className="text-sm">Reportar un pago realizado</CardTitle>
+                        <CardDescription className="text-xs">
+                            Si ya transferiste o yapeaste, ingresa tu número de operación para validación rápida
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                        {props.flash?.success && (
+                            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                                {props.flash.success}
+                            </div>
+                        )}
+                        <form onSubmit={handleSendVoucher} className="grid gap-3 sm:grid-cols-3">
+                            <div className="space-y-1">
+                                <Label className="text-xs">Canal</Label>
+                                <Select
+                                    value={voucherForm.data.canal}
+                                    onValueChange={(v) => voucherForm.setData('canal', v)}
+                                >
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="yape">Yape</SelectItem>
+                                        <SelectItem value="plin">Plin</SelectItem>
+                                        <SelectItem value="bcp">BCP</SelectItem>
+                                        <SelectItem value="bbva">BBVA</SelectItem>
+                                        <SelectItem value="interbank">Interbank</SelectItem>
+                                        <SelectItem value="scotiabank">Scotiabank</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="space-y-1">
+                                <Label className="text-xs">N° de operación</Label>
+                                <Input
+                                    placeholder="Ej. 00459182"
+                                    value={voucherForm.data.numero_operacion}
+                                    onChange={(e) => voucherForm.setData('numero_operacion', e.target.value)}
+                                    required
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <Label className="text-xs">Monto (S/)</Label>
+                                <Input
+                                    placeholder="70.00"
+                                    value={voucherForm.data.monto_soles}
+                                    onChange={(e) => voucherForm.setData('monto_soles', e.target.value)}
+                                    required
+                                />
+                            </div>
+                            <div className="sm:col-span-3">
+                                <Button type="submit" variant="accent" size="sm" disabled={voucherForm.processing}>
+                                    <Send className="h-3.5 w-3.5" />
+                                    Enviar comprobante
+                                </Button>
+                            </div>
+                        </form>
                     </CardContent>
                 </Card>
             </div>

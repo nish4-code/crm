@@ -3,12 +3,14 @@ import { ExternalLink, MessageSquare, Plus, Send } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import { CarteraNavBar } from '@/components/CarteraNavBar';
-import { PaginationBar } from '@/components/PaginationBar';
+import { DataTableShell, TableEmptyRow, getRowNumber, useTableSelection } from '@/components/DataTableShell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
     DialogFooter,
@@ -39,7 +41,7 @@ import { formatFechaCorta, formatSoles } from '@/lib/utils';
 import type { PaginatedData } from '@/types';
 
 interface PlantillaItem {
-    id: number;
+    id: string;
     nombre: string;
     canal: string;
     evento: string;
@@ -49,20 +51,20 @@ interface PlantillaItem {
 }
 
 interface DeudaCobrarItem {
-    id: number;
+    id: string;
     concepto: string;
     monto_cents: number;
     saldo_pendiente_cents: number;
     vencimiento: string;
     vencida: boolean;
-    cliente_id: number;
+    cliente_id: string;
     cliente_nombre: string;
     cliente_telefono: string | null;
     portal_url: string | null;
 }
 
 interface HistorialItem {
-    id: number;
+    id: string;
     cliente_nombre: string;
     deuda_concepto: string;
     canal: string;
@@ -105,10 +107,12 @@ export default function CobranzaIndex({
 }: CobranzaProps) {
     const [tplOpen, setTplOpen] = useState(false);
     const [urgencia, setUrgencia] = useState<'todas' | 'vencidas' | 'por_vencer'>('todas');
+    const [searchCartera, setSearchCartera] = useState('');
+    const [searchHistorial, setSearchHistorial] = useState('');
     const [selectedPlantillaId, setSelectedPlantillaId] = useState<string>(
         plantillas[0] ? String(plantillas[0].id) : 'default'
     );
-    const [previewDeudaId, setPreviewDeudaId] = useState<number | null>(
+    const [previewDeudaId, setPreviewDeudaId] = useState<string | null>(
         deudasPorCobrar.data[0]?.id ?? null
     );
 
@@ -126,12 +130,32 @@ export default function CobranzaIndex({
     }, [selectedPlantillaId, plantillas]);
 
     const filteredDeudas = useMemo(() => {
+        const term = searchCartera.trim().toLowerCase();
         return deudasPorCobrar.data.filter((d) => {
-            if (urgencia === 'vencidas') return d.vencida;
-            if (urgencia === 'por_vencer') return !d.vencida;
-            return true;
+            if (urgencia === 'vencidas' && !d.vencida) return false;
+            if (urgencia === 'por_vencer' && d.vencida) return false;
+            if (!term) return true;
+            return (
+                d.cliente_nombre.toLowerCase().includes(term) ||
+                d.concepto.toLowerCase().includes(term) ||
+                (d.cliente_telefono ?? '').toLowerCase().includes(term)
+            );
         });
-    }, [deudasPorCobrar.data, urgencia]);
+    }, [deudasPorCobrar.data, urgencia, searchCartera]);
+
+    const filteredHistorial = useMemo(() => {
+        const term = searchHistorial.trim().toLowerCase();
+        if (!term) return historial.data;
+        return historial.data.filter(
+            (item) =>
+                item.cliente_nombre.toLowerCase().includes(term) ||
+                item.destino.toLowerCase().includes(term) ||
+                item.mensaje.toLowerCase().includes(term)
+        );
+    }, [historial.data, searchHistorial]);
+
+    const carteraSelection = useTableSelection(filteredDeudas.map((d) => d.id));
+    const historialSelection = useTableSelection(filteredHistorial.map((h) => h.id));
 
     const previewDeuda =
         filteredDeudas.find((d) => d.id === previewDeudaId) ?? filteredDeudas[0] ?? null;
@@ -162,7 +186,7 @@ export default function CobranzaIndex({
             `/cobranza/deudas/${deuda.id}/recordatorio`,
             {
                 canal: 'whatsapp',
-                plantilla_id: selectedPlantillaId !== 'default' ? Number(selectedPlantillaId) : null,
+                plantilla_id: selectedPlantillaId !== 'default' ? selectedPlantillaId : null,
             },
             { preserveScroll: true }
         );
@@ -181,69 +205,91 @@ export default function CobranzaIndex({
                         </Button>
                     </DialogTrigger>
                     <DialogContent>
-                        <DialogHeader>
+                        <DialogHeader
+                            icon={<MessageSquare className="h-4 w-4" />}
+                            badge="Mensajería"
+                        >
                             <DialogTitle>Crear plantilla de cobranza</DialogTitle>
                             <DialogDescription>
-                                Variables disponibles: {'{cliente}'}, {'{concepto}'}, {'{monto}'},{' '}
-                                {'{vencimiento}'} y {'{portal_url}'}.
+                                Haz clic en una variable para insertarla en el cuerpo del mensaje.
                             </DialogDescription>
                         </DialogHeader>
-                        <form onSubmit={handleCreatePlantilla} className="space-y-4">
-                            <div className="space-y-1.5">
-                                <Label htmlFor="tpl-nombre">Nombre</Label>
-                                <Input
-                                    id="tpl-nombre"
-                                    placeholder="Ej. Aviso 3 días antes"
-                                    value={tplForm.data.nombre}
-                                    onChange={(e) => tplForm.setData('nombre', e.target.value)}
-                                    required
-                                />
-                            </div>
-                            <div className="grid gap-3 sm:grid-cols-2">
+                        <form onSubmit={handleCreatePlantilla}>
+                            <DialogBody>
                                 <div className="space-y-1.5">
-                                    <Label>Canal</Label>
-                                    <Select
-                                        value={tplForm.data.canal}
-                                        onValueChange={(val) => tplForm.setData('canal', val)}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="whatsapp">WhatsApp</SelectItem>
-                                            <SelectItem value="email">Correo</SelectItem>
-                                            <SelectItem value="sms">SMS</SelectItem>
-                                        </SelectContent>
-                                    </Select>
+                                    <Label htmlFor="tpl-nombre">Nombre</Label>
+                                    <Input
+                                        id="tpl-nombre"
+                                        placeholder="Ej. Aviso 3 días antes"
+                                        value={tplForm.data.nombre}
+                                        onChange={(e) => tplForm.setData('nombre', e.target.value)}
+                                        required
+                                    />
                                 </div>
-                                <div className="space-y-1.5">
-                                    <Label>Evento</Label>
-                                    <Select
-                                        value={tplForm.data.evento}
-                                        onValueChange={(val) => tplForm.setData('evento', val)}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="recordatorio_previo">Recordatorio previo</SelectItem>
-                                            <SelectItem value="aviso_vencido">Aviso vencido</SelectItem>
-                                            <SelectItem value="comprobante_pago">Comprobante de pago</SelectItem>
-                                            <SelectItem value="manual">Manual</SelectItem>
-                                        </SelectContent>
-                                    </Select>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <div className="space-y-1.5">
+                                        <Label>Canal</Label>
+                                        <Select
+                                            value={tplForm.data.canal}
+                                            onValueChange={(val) => tplForm.setData('canal', val)}
+                                        >
+                                            <SelectTrigger>
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="whatsapp">WhatsApp</SelectItem>
+                                                <SelectItem value="email">Correo</SelectItem>
+                                                <SelectItem value="sms">SMS</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <Label>Evento</Label>
+                                        <Select
+                                            value={tplForm.data.evento}
+                                            onValueChange={(val) => tplForm.setData('evento', val)}
+                                        >
+                                            <SelectTrigger>
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="recordatorio_previo">Recordatorio previo</SelectItem>
+                                                <SelectItem value="aviso_vencido">Aviso vencido</SelectItem>
+                                                <SelectItem value="comprobante_pago">Comprobante de pago</SelectItem>
+                                                <SelectItem value="manual">Manual</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
                                 </div>
-                            </div>
-                            <div className="space-y-1.5">
-                                <Label htmlFor="tpl-cuerpo">Mensaje</Label>
-                                <Textarea
-                                    id="tpl-cuerpo"
-                                    rows={4}
-                                    value={tplForm.data.cuerpo}
-                                    onChange={(e) => tplForm.setData('cuerpo', e.target.value)}
-                                    required
-                                />
-                            </div>
+                                <div className="space-y-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <Label htmlFor="tpl-cuerpo">Mensaje</Label>
+                                        <div className="flex flex-wrap gap-1">
+                                            {['{cliente}', '{concepto}', '{monto}', '{vencimiento}', '{portal_url}'].map(
+                                                (token) => (
+                                                    <button
+                                                        key={token}
+                                                        type="button"
+                                                        onClick={() =>
+                                                            tplForm.setData('cuerpo', `${tplForm.data.cuerpo} ${token}`.trim())
+                                                        }
+                                                        className="rounded-md border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[11px] text-zinc-700 transition-colors hover:border-zinc-400 hover:bg-zinc-100 cursor-pointer"
+                                                    >
+                                                        {token}
+                                                    </button>
+                                                )
+                                            )}
+                                        </div>
+                                    </div>
+                                    <Textarea
+                                        id="tpl-cuerpo"
+                                        rows={4}
+                                        value={tplForm.data.cuerpo}
+                                        onChange={(e) => tplForm.setData('cuerpo', e.target.value)}
+                                        required
+                                    />
+                                </div>
+                            </DialogBody>
                             <DialogFooter>
                                 <Button type="button" variant="outline" onClick={() => setTplOpen(false)}>
                                     Cancelar
@@ -275,133 +321,147 @@ export default function CobranzaIndex({
                 </TabsList>
 
                 <TabsContent value="cartera" className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap gap-1.5">
-                            <Button
-                                size="sm"
-                                variant={urgencia === 'todas' ? 'accent' : 'outline'}
-                                onClick={() => setUrgencia('todas')}
-                            >
-                                Todas ({deudasPorCobrar.data.length})
-                            </Button>
-                            <Button
-                                size="sm"
-                                variant={urgencia === 'vencidas' ? 'destructive' : 'outline'}
-                                onClick={() => setUrgencia('vencidas')}
-                            >
-                                Vencidas ({deudasPorCobrar.data.filter((d) => d.vencida).length})
-                            </Button>
-                            <Button
-                                size="sm"
-                                variant={urgencia === 'por_vencer' ? 'accent' : 'outline'}
-                                onClick={() => setUrgencia('por_vencer')}
-                            >
-                                Por vencer ({deudasPorCobrar.data.filter((d) => !d.vencida).length})
-                            </Button>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                            <Label className="text-xs text-slate-500">Plantilla:</Label>
-                            <Select value={selectedPlantillaId} onValueChange={setSelectedPlantillaId}>
-                                <SelectTrigger className="h-8 w-64 bg-white text-xs">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="default">Mensaje estándar de cobranza</SelectItem>
-                                    {plantillas.map((p) => (
-                                        <SelectItem key={p.id} value={String(p.id)}>
-                                            {p.nombre} ({p.canal})
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    </div>
-
                     <div className="grid gap-4 xl:grid-cols-12">
-                        <div className="space-y-3 xl:col-span-8">
-                            <Card className="overflow-hidden border-slate-200 bg-white">
-                                <CardContent className="p-0">
-                                    <Table>
-                                        <TableHeader>
-                                            <TableRow>
-                                                <TableHead>Cliente</TableHead>
-                                                <TableHead>Concepto</TableHead>
-                                                <TableHead>Vencimiento</TableHead>
-                                                <TableHead className="text-right">Saldo</TableHead>
-                                                <TableHead className="text-right">Acciones</TableHead>
-                                            </TableRow>
-                                        </TableHeader>
-                                        <TableBody>
-                                            {filteredDeudas.length === 0 ? (
-                                                <TableRow>
-                                                    <TableCell colSpan={5} className="py-10 text-center text-xs text-slate-500">
-                                                        No hay cuotas en esta bandeja de urgencia.
+                        <div className="xl:col-span-8">
+                            <DataTableShell
+                                filterOptions={[
+                                    { value: 'todas', label: 'Todas', count: deudasPorCobrar.data.length },
+                                    {
+                                        value: 'vencidas',
+                                        label: 'Vencidas',
+                                        count: deudasPorCobrar.data.filter((d) => d.vencida).length,
+                                    },
+                                    {
+                                        value: 'por_vencer',
+                                        label: 'Por vencer',
+                                        count: deudasPorCobrar.data.filter((d) => !d.vencida).length,
+                                    },
+                                ]}
+                                activeFilter={urgencia}
+                                onFilterChange={(val) => setUrgencia(val as 'todas' | 'vencidas' | 'por_vencer')}
+                                searchValue={searchCartera}
+                                onSearchChange={setSearchCartera}
+                                searchPlaceholder="Buscar cliente, concepto o teléfono..."
+                                toolbarRight={
+                                    <Select value={selectedPlantillaId} onValueChange={setSelectedPlantillaId}>
+                                        <SelectTrigger className="h-8 w-56 bg-white text-xs">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="default">Mensaje estándar de cobranza</SelectItem>
+                                            {plantillas.map((p) => (
+                                                <SelectItem key={p.id} value={String(p.id)}>
+                                                    {p.nombre} ({p.canal})
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                }
+                                selectedCount={carteraSelection.selectedIds.length}
+                                onClearSelection={carteraSelection.clearSelection}
+                                paginated={deudasPorCobrar}
+                                itemLabel="cuotas"
+                            >
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead className="w-10">
+                                                <Checkbox
+                                                    checked={carteraSelection.allChecked}
+                                                    onCheckedChange={(c) => carteraSelection.toggleAll(Boolean(c))}
+                                                    aria-label="Seleccionar todas las cuotas"
+                                                />
+                                            </TableHead>
+                                            <TableHead className="w-12">#</TableHead>
+                                            <TableHead>Cliente</TableHead>
+                                            <TableHead>Concepto</TableHead>
+                                            <TableHead>Vencimiento</TableHead>
+                                            <TableHead className="text-right">Saldo</TableHead>
+                                            <TableHead className="text-right">Acciones</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {filteredDeudas.length === 0 ? (
+                                            <TableEmptyRow
+                                                colSpan={7}
+                                                icon={<MessageSquare className="h-7 w-7" />}
+                                                title="No hay cuotas en esta bandeja"
+                                                description="Cambia el filtro de urgencia o limpia la búsqueda."
+                                            />
+                                        ) : (
+                                            filteredDeudas.map((deuda, index) => {
+                                                const checked = carteraSelection.selectedIds.includes(deuda.id);
+                                                return (
+                                                <TableRow
+                                                    key={deuda.id}
+                                                    className={
+                                                        checked || previewDeuda?.id === deuda.id
+                                                            ? 'cursor-pointer bg-zinc-100/70'
+                                                            : 'cursor-pointer'
+                                                    }
+                                                    onClick={() => setPreviewDeudaId(deuda.id)}
+                                                >
+                                                    <TableCell onClick={(e) => e.stopPropagation()}>
+                                                        <Checkbox
+                                                            checked={checked}
+                                                            onCheckedChange={() => carteraSelection.toggleRow(deuda.id)}
+                                                            aria-label={`Seleccionar cuota ${deuda.id}`}
+                                                        />
+                                                    </TableCell>
+                                                    <TableCell className="text-xs tabular-nums text-zinc-400">
+                                                        {getRowNumber(index, deudasPorCobrar.from)}
+                                                    </TableCell>
+                                                    <TableCell>
+                                                        <p className="font-semibold text-zinc-900">
+                                                            {deuda.cliente_nombre}
+                                                        </p>
+                                                        <p className="text-xs text-zinc-500 tabular-nums">
+                                                            {deuda.cliente_telefono ?? 'Sin teléfono'}
+                                                        </p>
+                                                    </TableCell>
+                                                    <TableCell>{deuda.concepto}</TableCell>
+                                                    <TableCell className="text-xs tabular-nums">
+                                                        <span
+                                                            className={
+                                                                deuda.vencida
+                                                                    ? 'font-semibold text-red-600'
+                                                                    : 'text-zinc-600'
+                                                            }
+                                                        >
+                                                            {formatFechaCorta(deuda.vencimiento)}
+                                                        </span>
+                                                    </TableCell>
+                                                    <TableCell className="text-right font-bold tabular-nums text-zinc-900">
+                                                        {formatSoles(deuda.saldo_pendiente_cents)}
+                                                    </TableCell>
+                                                    <TableCell
+                                                        className="text-right"
+                                                        onClick={(e) => e.stopPropagation()}
+                                                    >
+                                                        <div className="flex items-center justify-end gap-1.5">
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                variant="accent"
+                                                                onClick={() => handleEnviar(deuda, true)}
+                                                            >
+                                                                <Send className="h-3.5 w-3.5" />
+                                                                WhatsApp
+                                                            </Button>
+                                                        </div>
                                                     </TableCell>
                                                 </TableRow>
-                                            ) : (
-                                                filteredDeudas.map((deuda) => (
-                                                    <TableRow
-                                                        key={deuda.id}
-                                                        className={
-                                                            previewDeuda?.id === deuda.id
-                                                                ? 'cursor-pointer bg-blue-50/50'
-                                                                : 'cursor-pointer'
-                                                        }
-                                                        onClick={() => setPreviewDeudaId(deuda.id)}
-                                                    >
-                                                        <TableCell>
-                                                            <p className="font-semibold text-slate-900">
-                                                                {deuda.cliente_nombre}
-                                                            </p>
-                                                            <p className="text-xs text-slate-500 tabular-nums">
-                                                                {deuda.cliente_telefono ?? 'Sin teléfono'}
-                                                            </p>
-                                                        </TableCell>
-                                                        <TableCell>{deuda.concepto}</TableCell>
-                                                        <TableCell className="text-xs tabular-nums">
-                                                            <span
-                                                                className={
-                                                                    deuda.vencida
-                                                                        ? 'font-semibold text-red-600'
-                                                                        : 'text-slate-600'
-                                                                }
-                                                            >
-                                                                {formatFechaCorta(deuda.vencimiento)}
-                                                            </span>
-                                                        </TableCell>
-                                                        <TableCell className="text-right font-bold tabular-nums text-slate-900">
-                                                            {formatSoles(deuda.saldo_pendiente_cents)}
-                                                        </TableCell>
-                                                        <TableCell
-                                                            className="text-right"
-                                                            onClick={(e) => e.stopPropagation()}
-                                                        >
-                                                            <div className="flex items-center justify-end gap-1.5">
-                                                                <Button
-                                                                    type="button"
-                                                                    size="sm"
-                                                                    variant="accent"
-                                                                    onClick={() => handleEnviar(deuda, true)}
-                                                                >
-                                                                    <Send className="h-3.5 w-3.5" />
-                                                                    WhatsApp
-                                                                </Button>
-                                                            </div>
-                                                        </TableCell>
-                                                    </TableRow>
-                                                ))
-                                            )}
-                                        </TableBody>
-                                    </Table>
-                                </CardContent>
-                            </Card>
-                            <PaginationBar paginated={deudasPorCobrar} />
+                                                );
+                                            })
+                                        )}
+                                    </TableBody>
+                                </Table>
+                            </DataTableShell>
                         </div>
 
-                        <Card className="border-slate-200 bg-white xl:col-span-4">
+                        <Card className="border-zinc-200 bg-white xl:col-span-4">
                             <CardHeader className="pb-3">
-                                <CardTitle className="text-sm font-bold text-slate-900">
+                                <CardTitle className="text-sm font-bold text-zinc-900">
                                     Vista previa del mensaje
                                 </CardTitle>
                                 <CardDescription className="text-xs">
@@ -413,7 +473,7 @@ export default function CobranzaIndex({
                             <CardContent className="space-y-4">
                                 {previewDeuda ? (
                                     <>
-                                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs leading-relaxed text-slate-800 whitespace-pre-wrap">
+                                        <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-xs leading-relaxed text-zinc-800 whitespace-pre-wrap">
                                             {previewMessage}
                                         </div>
                                         <div className="flex flex-wrap items-center gap-2">
@@ -438,60 +498,87 @@ export default function CobranzaIndex({
                                         </div>
                                     </>
                                 ) : (
-                                    <p className="text-xs text-slate-500">Sin cuotas seleccionadas.</p>
+                                    <p className="text-xs text-zinc-500">Sin cuotas seleccionadas.</p>
                                 )}
                             </CardContent>
                         </Card>
                     </div>
                 </TabsContent>
 
-                <TabsContent value="historial" className="space-y-3">
-                    <Card className="overflow-hidden border-slate-200 bg-white">
-                        <CardContent className="p-0">
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>Fecha</TableHead>
-                                        <TableHead>Cliente</TableHead>
-                                        <TableHead>Canal</TableHead>
-                                        <TableHead>Mensaje</TableHead>
-                                        <TableHead>Estado</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {historial.data.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan={5} className="py-10 text-center text-xs text-slate-500">
-                                                Aún no se han enviado recordatorios.
+                <TabsContent value="historial">
+                    <DataTableShell
+                        searchValue={searchHistorial}
+                        onSearchChange={setSearchHistorial}
+                        searchPlaceholder="Buscar por cliente, destino o mensaje..."
+                        selectedCount={historialSelection.selectedIds.length}
+                        onClearSelection={historialSelection.clearSelection}
+                        paginated={historial}
+                        itemLabel="envíos"
+                    >
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead className="w-10">
+                                        <Checkbox
+                                            checked={historialSelection.allChecked}
+                                            onCheckedChange={(c) => historialSelection.toggleAll(Boolean(c))}
+                                            aria-label="Seleccionar todos los envíos"
+                                        />
+                                    </TableHead>
+                                    <TableHead className="w-12">#</TableHead>
+                                    <TableHead>Fecha</TableHead>
+                                    <TableHead>Cliente</TableHead>
+                                    <TableHead>Canal</TableHead>
+                                    <TableHead>Mensaje</TableHead>
+                                    <TableHead>Estado</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {filteredHistorial.length === 0 ? (
+                                    <TableEmptyRow
+                                        colSpan={7}
+                                        icon={<Send className="h-7 w-7" />}
+                                        title="Aún no se han enviado recordatorios"
+                                        description="Los avisos enviados desde la bandeja aparecerán aquí."
+                                    />
+                                ) : (
+                                    filteredHistorial.map((item, index) => {
+                                        const checked = historialSelection.selectedIds.includes(item.id);
+                                        return (
+                                        <TableRow key={item.id} className={checked ? 'bg-zinc-100/70' : ''}>
+                                            <TableCell>
+                                                <Checkbox
+                                                    checked={checked}
+                                                    onCheckedChange={() => historialSelection.toggleRow(item.id)}
+                                                    aria-label={`Seleccionar envío ${item.id}`}
+                                                />
+                                            </TableCell>
+                                            <TableCell className="text-xs tabular-nums text-zinc-400">
+                                                {getRowNumber(index, historial.from)}
+                                            </TableCell>
+                                            <TableCell className="text-xs tabular-nums text-zinc-500">
+                                                {item.enviada_at ?? '-'}
+                                            </TableCell>
+                                            <TableCell>
+                                                <p className="font-medium text-zinc-900">{item.cliente_nombre}</p>
+                                                <p className="text-xs text-zinc-500">{item.destino}</p>
+                                            </TableCell>
+                                            <TableCell>
+                                                <Badge variant="outline">{item.canal}</Badge>
+                                            </TableCell>
+                                            <TableCell className="max-w-md truncate text-xs text-zinc-600">
+                                                {item.mensaje}
+                                            </TableCell>
+                                            <TableCell>
+                                                <Badge variant="success">{item.estado}</Badge>
                                             </TableCell>
                                         </TableRow>
-                                    ) : (
-                                        historial.data.map((item) => (
-                                            <TableRow key={item.id}>
-                                                <TableCell className="text-xs tabular-nums text-slate-500">
-                                                    {item.enviada_at ?? '-'}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <p className="font-medium text-slate-900">{item.cliente_nombre}</p>
-                                                    <p className="text-xs text-slate-500">{item.destino}</p>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Badge variant="outline">{item.canal}</Badge>
-                                                </TableCell>
-                                                <TableCell className="max-w-md truncate text-xs text-slate-600">
-                                                    {item.mensaje}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Badge variant="success">{item.estado}</Badge>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                        </CardContent>
-                    </Card>
-                    <PaginationBar paginated={historial} />
+                                        );
+                                    })
+                                )}
+                            </TableBody>
+                        </Table>
+                    </DataTableShell>
                 </TabsContent>
 
                 <TabsContent value="plantillas">

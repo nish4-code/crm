@@ -16,8 +16,8 @@ return new class extends Migration
         });
 
         Schema::create('sucursales', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('empresa_id')->constrained('empresas')->restrictOnDelete();
+            $table->uuid('id')->primary();
+            $table->foreignUuid('empresa_id')->constrained('empresas')->restrictOnDelete();
             $table->string('nombre', 120);
             $table->string('codigo', 30);
             $table->string('direccion', 220)->nullable();
@@ -27,15 +27,15 @@ return new class extends Migration
         });
 
         Schema::table('users', function (Blueprint $table): void {
-            $table->foreignId('sucursal_id')->nullable()->after('empresa_id')->constrained('sucursales')->nullOnDelete();
+            $table->foreignUuid('sucursal_id')->nullable()->after('empresa_id')->constrained('sucursales')->nullOnDelete();
         });
 
         Schema::create('comprobantes_electronicos', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('empresa_id')->constrained('empresas')->restrictOnDelete();
-            $table->foreignId('cliente_id')->constrained('clientes')->restrictOnDelete();
-            $table->foreignId('deuda_id')->nullable()->constrained('deudas')->nullOnDelete();
-            $table->foreignId('pago_recibido_id')->nullable()->constrained('pagos_recibidos')->nullOnDelete();
+            $table->uuid('id')->primary();
+            $table->foreignUuid('empresa_id')->constrained('empresas')->restrictOnDelete();
+            $table->foreignUuid('cliente_id')->constrained('clientes')->restrictOnDelete();
+            $table->foreignUuid('deuda_id')->nullable()->constrained('deudas')->nullOnDelete();
+            $table->foreignUuid('pago_recibido_id')->nullable()->constrained('pagos_recibidos')->nullOnDelete();
             $table->string('tipo_comprobante', 20);
             $table->string('serie', 10);
             $table->unsignedInteger('correlativo');
@@ -54,8 +54,8 @@ return new class extends Migration
         });
 
         Schema::create('webhook_endpoints', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('empresa_id')->constrained('empresas')->restrictOnDelete();
+            $table->uuid('id')->primary();
+            $table->foreignUuid('empresa_id')->constrained('empresas')->restrictOnDelete();
             $table->string('nombre', 120);
             $table->string('url', 255);
             $table->string('secret_hmac', 80);
@@ -68,9 +68,9 @@ return new class extends Migration
         });
 
         Schema::create('webhook_entregas', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('empresa_id')->constrained('empresas')->restrictOnDelete();
-            $table->foreignId('webhook_endpoint_id')->constrained('webhook_endpoints')->cascadeOnDelete();
+            $table->uuid('id')->primary();
+            $table->foreignUuid('empresa_id')->constrained('empresas')->restrictOnDelete();
+            $table->foreignUuid('webhook_endpoint_id')->constrained('webhook_endpoints')->cascadeOnDelete();
             $table->string('evento', 60);
             $table->jsonb('payload');
             $table->unsignedSmallInteger('estado_http')->nullable();

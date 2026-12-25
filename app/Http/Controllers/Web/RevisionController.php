@@ -7,8 +7,10 @@ use App\Enums\PagoEstado;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Web\AsignarPagoRequest;
 use App\Http\Requests\Web\IgnorarPagoRequest;
+use App\Models\CuentaReceptora;
 use App\Models\Deuda;
 use App\Models\PagoRecibido;
+use App\Services\Imports\BankStatementImportService;
 use App\Services\Reconciliation\CandidateScoringService;
 use App\Services\Reconciliation\ReviewActionService;
 use Carbon\CarbonImmutable;
@@ -22,6 +24,7 @@ class RevisionController extends Controller
     public function __construct(
         private readonly ReviewActionService $reviewActionService,
         private readonly CandidateScoringService $scoringService,
+        private readonly BankStatementImportService $statementService,
     ) {}
 
     public function index(): Response
@@ -121,9 +124,9 @@ class RevisionController extends Controller
         $validated = $request->validated();
 
         $this->reviewActionService->asignarPago(
-            pagoId: $pago->id,
-            deudaId: (int) $validated['deuda_id'],
-            userId: (int) $request->user()->id,
+            pagoId: (string) $pago->id,
+            deudaId: (string) $validated['deuda_id'],
+            userId: (string) $request->user()->id,
             guardarAlias: (bool) ($validated['guardar_alias'] ?? true),
         );
 
@@ -136,16 +139,16 @@ class RevisionController extends Controller
     {
         $validated = $request->validate([
             'aplicaciones' => ['required', 'array', 'min:1'],
-            'aplicaciones.*.deuda_id' => ['required', 'integer'],
+            'aplicaciones.*.deuda_id' => ['required', 'uuid'],
             'aplicaciones.*.monto_cents' => ['required', 'integer', 'min:1'],
             'guardar_alias' => ['sometimes', 'boolean'],
             'enviar_excedente_saldo_favor' => ['sometimes', 'boolean'],
         ]);
 
         $this->reviewActionService->aplicarPagoMultiple(
-            pagoId: $pago->id,
+            pagoId: (string) $pago->id,
             aplicaciones: $validated['aplicaciones'],
-            userId: (int) $request->user()->id,
+            userId: (string) $request->user()->id,
             guardarAlias: (bool) ($validated['guardar_alias'] ?? true),
             enviarExcedenteASaldoFavor: (bool) ($validated['enviar_excedente_saldo_favor'] ?? true),
         );
@@ -158,8 +161,8 @@ class RevisionController extends Controller
     public function ignorar(IgnorarPagoRequest $request, PagoRecibido $pago): RedirectResponse
     {
         $this->reviewActionService->ignorarPago(
-            pagoId: $pago->id,
-            userId: (int) $request->user()->id,
+            pagoId: (string) $pago->id,
+            userId: (string) $request->user()->id,
             motivo: $request->validated('motivo'),
         );
 
@@ -171,11 +174,27 @@ class RevisionController extends Controller
     public function deshacer(Request $request, PagoRecibido $pago): RedirectResponse
     {
         $this->reviewActionService->deshacerPago(
-            pagoId: $pago->id,
-            userId: (int) $request->user()->id,
+            pagoId: (string) $pago->id,
+            userId: (string) $request->user()->id,
             motivo: $request->string('motivo')->toString() ?: null,
         );
 
         return back()->with('success', 'Acción revertida. El pago volvió a revisión.');
+    }
+
+    public function importarExtracto(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'cuenta_receptora_id' => ['required', 'uuid'],
+            'archivo' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:5120'],
+        ]);
+
+        $cuenta = CuentaReceptora::query()->findOrFail((string) $validated['cuenta_receptora_id']);
+        $res = $this->statementService->import($request->file('archivo'), $cuenta);
+
+        return back()->with(
+            'success',
+            "Extracto procesado: {$res['procesados']} movimientos ({$res['auto_conciliados']} auto-conciliados, {$res['en_revision']} a revisión, {$res['duplicados']} duplicados)."
+        );
     }
 }

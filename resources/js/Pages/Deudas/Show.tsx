@@ -1,5 +1,5 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { ArrowLeft, Ban, Banknote, Send, User } from 'lucide-react';
+import { ArrowLeft, Ban, Banknote, Printer, Send, User } from 'lucide-react';
 import type { FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import { Badge } from '@/components/ui/badge';
@@ -26,7 +26,7 @@ import { formatFechaCorta, formatSoles } from '@/lib/utils';
 
 interface DeudaShowProps {
     deuda: {
-        id: number;
+        id: string;
         concepto: string;
         monto_cents: number;
         monto_pagado_cents: number;
@@ -38,7 +38,7 @@ interface DeudaShowProps {
         plan_nombre: string | null;
     };
     cliente: {
-        id: number;
+        id: string;
         nombre_completo: string;
         documento: string | null;
         telefono: string | null;
@@ -46,7 +46,7 @@ interface DeudaShowProps {
         portal_url: string | null;
     };
     aplicaciones: Array<{
-        id: number;
+        id: string;
         monto_aplicado_cents: number;
         tipo: string;
         notas: string | null;
@@ -56,14 +56,14 @@ interface DeudaShowProps {
         created_at: string | null;
     }>;
     auditoria: Array<{
-        id: number;
+        id: string;
         evento: string;
         usuario: string;
         metadata: Record<string, unknown> | null;
         created_at: string | null;
     }>;
     notificaciones: Array<{
-        id: number;
+        id: string;
         canal: string;
         destino: string;
         mensaje: string;
@@ -118,6 +118,12 @@ export default function DeudasShow({
                             <ArrowLeft className="h-3.5 w-3.5" />
                             Cartera
                         </Link>
+                    </Button>
+                    <Button asChild variant="outline" size="sm">
+                        <a href={`/deudas/${deuda.id}/recibo`} target="_blank" rel="noreferrer">
+                            <Printer className="h-3.5 w-3.5 text-emerald-600" />
+                            Recibo PDF
+                        </a>
                     </Button>
                     <Button asChild variant="outline" size="sm">
                         <Link href={`/clientes/${cliente.id}`}>

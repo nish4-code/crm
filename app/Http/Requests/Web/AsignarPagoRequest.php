@@ -14,7 +14,7 @@ class AsignarPagoRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'deuda_id' => ['required', 'integer'],
+            'deuda_id' => ['required', 'uuid'],
             'guardar_alias' => ['sometimes', 'boolean'],
         ];
     }

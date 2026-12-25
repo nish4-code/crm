@@ -9,14 +9,15 @@ import {
     FileSpreadsheet,
     MessageSquare,
     Plus,
-    Search,
+    ReceiptText,
     Send,
     Upload,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import { CarteraNavBar } from '@/components/CarteraNavBar';
-import { PaginationBar } from '@/components/PaginationBar';
+import { DataTableShell, TableEmptyRow, getRowNumber } from '@/components/DataTableShell';
+import { FileDropzone } from '@/components/FileDropzone';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -31,6 +32,7 @@ import {
 } from '@/components/ui/command';
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
     DialogFooter,
@@ -53,7 +55,7 @@ import { cn, formatFechaCorta, formatSoles } from '@/lib/utils';
 import type { PaginatedData, SharedProps } from '@/types';
 
 interface DeudaItem {
-    id: number;
+    id: string;
     concepto: string;
     monto_cents: number;
     monto_pagado_cents: number;
@@ -62,7 +64,7 @@ interface DeudaItem {
     vencida: boolean;
     estado: string;
     pagada_at: string | null;
-    cliente_id: number;
+    cliente_id: string;
     cliente_nombre: string;
     cliente_documento: string | null;
     cliente_telefono: string | null;
@@ -70,7 +72,7 @@ interface DeudaItem {
 }
 
 interface ClienteOption {
-    id: number;
+    id: string;
     nombre_completo: string;
     documento: string | null;
 }
@@ -92,13 +94,13 @@ interface DeudasProps {
 }
 
 const filterPills = [
-    { key: 'todas', label: 'Todas' },
-    { key: 'pendientes', label: 'Pendientes' },
-    { key: 'parciales', label: 'Parciales' },
-    { key: 'vencidas', label: 'Vencidas' },
-    { key: 'en_verificacion', label: 'En verificación' },
-    { key: 'pagadas', label: 'Pagadas' },
-    { key: 'anuladas', label: 'Anuladas' },
+    { value: 'todas', label: 'Todas' },
+    { value: 'pendientes', label: 'Pendientes' },
+    { value: 'parciales', label: 'Parciales' },
+    { value: 'vencidas', label: 'Vencidas' },
+    { value: 'en_verificacion', label: 'En verificación' },
+    { value: 'pagadas', label: 'Pagadas' },
+    { value: 'anuladas', label: 'Anuladas' },
 ];
 
 function DeudaEstadoBadge({ estado, vencida }: { estado: string; vencida: boolean }) {
@@ -118,7 +120,7 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
     const [open, setOpen] = useState(false);
     const [importOpen, setImportOpen] = useState(false);
     const [search, setSearch] = useState(filters.q ?? '');
-    const [selectedIds, setSelectedIds] = useState<number[]>([]);
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [clientePopoverOpen, setClientePopoverOpen] = useState(false);
     const [clienteQuery, setClienteQuery] = useState('');
     const [clienteOptions, setClienteOptions] = useState<ClienteOption[]>(clientes);
@@ -182,7 +184,7 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
         setSelectedIds(checked ? deudaRows.map((d) => d.id) : []);
     };
 
-    const toggleRow = (id: number) => {
+    const toggleRow = (id: string) => {
         setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
     };
 
@@ -200,11 +202,11 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
         );
     };
 
-    const handleAnular = (deudaId: number) => {
+    const handleAnular = (deudaId: string) => {
         router.patch(`/deudas/${deudaId}/anular`, {}, { preserveScroll: true });
     };
 
-    const handleRecordatorio = (deudaId: number) => {
+    const handleRecordatorio = (deudaId: string) => {
         router.post(`/cobranza/deudas/${deudaId}/recordatorio`, { canal: 'whatsapp' }, { preserveScroll: true });
     };
 
@@ -245,36 +247,44 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                             </Button>
                         </DialogTrigger>
                         <DialogContent>
-                            <DialogHeader>
+                            <DialogHeader
+                                icon={<FileSpreadsheet className="h-4 w-4" />}
+                                badge="Carga masiva"
+                            >
                                 <DialogTitle>Importar deudas desde Excel</DialogTitle>
                                 <DialogDescription>
                                     Carga cuotas masivamente con conversión exacta a céntimos enteros.
                                 </DialogDescription>
                             </DialogHeader>
+                            <form onSubmit={handleImport}>
+                                <DialogBody>
+                                    <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3.5 text-xs">
+                                        <div>
+                                            <p className="font-semibold text-zinc-900">Paso 1: Plantilla oficial</p>
+                                            <p className="text-[11px] text-zinc-500">
+                                                Formato validado con columnas de cliente, concepto y monto.
+                                            </p>
+                                        </div>
+                                        <Button asChild size="sm" variant="outline">
+                                            <a href="/deudas/plantilla">
+                                                <Download className="h-3.5 w-3.5" />
+                                                Descargar (.xlsx)
+                                            </a>
+                                        </Button>
+                                    </div>
 
-                            <div className="space-y-4">
-                                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 space-y-2">
-                                    <p className="font-semibold text-slate-900">Paso 1: Descarga la plantilla oficial</p>
-                                    <Button asChild size="sm" variant="outline">
-                                        <a href="/deudas/plantilla">
-                                            <Download className="h-3.5 w-3.5" />
-                                            Descargar plantilla (.xlsx)
-                                        </a>
-                                    </Button>
-                                </div>
-
-                                <form onSubmit={handleImport} className="space-y-4">
                                     <div className="space-y-1.5">
-                                        <Label htmlFor="archivo-deudas">Paso 2: Selecciona tu archivo</Label>
-                                        <Input
+                                        <Label htmlFor="archivo-deudas" className="text-xs font-medium text-zinc-700">
+                                            Paso 2: Sube tu archivo
+                                        </Label>
+                                        <FileDropzone
                                             id="archivo-deudas"
-                                            type="file"
-                                            accept=".xlsx,.xls,.csv"
-                                            onChange={(e) => importForm.setData('archivo', e.target.files?.[0] ?? null)}
-                                            required
+                                            file={importForm.data.archivo}
+                                            onChange={(file) => importForm.setData('archivo', file)}
                                         />
                                     </div>
-                                    <div className="flex items-center gap-2">
+
+                                    <div className="flex items-center gap-2.5 rounded-xl border border-zinc-100 bg-zinc-50/60 px-3.5 py-2.5">
                                         <Checkbox
                                             id="crear-clientes-faltantes"
                                             checked={importForm.data.crear_clientes_faltantes}
@@ -282,21 +292,21 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                                                 importForm.setData('crear_clientes_faltantes', Boolean(checked))
                                             }
                                         />
-                                        <Label htmlFor="crear-clientes-faltantes" className="text-xs font-normal text-slate-600">
+                                        <Label htmlFor="crear-clientes-faltantes" className="text-xs font-normal text-zinc-700 cursor-pointer">
                                             Crear automáticamente clientes que aún no existan
                                         </Label>
                                     </div>
-                                    <DialogFooter>
-                                        <Button type="button" variant="outline" onClick={() => setImportOpen(false)}>
-                                            Cancelar
-                                        </Button>
-                                        <Button type="submit" variant="accent" disabled={importForm.processing || !importForm.data.archivo}>
-                                            <Upload className="h-4 w-4" />
-                                            {importForm.processing ? 'Importando...' : 'Importar deudas'}
-                                        </Button>
-                                    </DialogFooter>
-                                </form>
-                            </div>
+                                </DialogBody>
+                                <DialogFooter hint="Soporta .xlsx, .xls y .csv">
+                                    <Button type="button" variant="outline" onClick={() => setImportOpen(false)}>
+                                        Cancelar
+                                    </Button>
+                                    <Button type="submit" variant="accent" disabled={importForm.processing || !importForm.data.archivo}>
+                                        <Upload className="h-4 w-4" />
+                                        {importForm.processing ? 'Importando...' : 'Importar deudas'}
+                                    </Button>
+                                </DialogFooter>
+                            </form>
                         </DialogContent>
                     </Dialog>
 
@@ -308,114 +318,118 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                             </Button>
                         </DialogTrigger>
                         <DialogContent>
-                            <DialogHeader>
+                            <DialogHeader
+                                icon={<ReceiptText className="h-4 w-4" />}
+                                badge="Cartera"
+                            >
                                 <DialogTitle>Registrar nueva deuda</DialogTitle>
                                 <DialogDescription>
                                     El monto en soles se almacena con precisión exacta en céntimos.
                                 </DialogDescription>
                             </DialogHeader>
-                            <form onSubmit={handleSubmit} className="space-y-4">
-                                <div className="space-y-1.5">
-                                    <Label>Cliente</Label>
-                                    <Popover open={clientePopoverOpen} onOpenChange={setClientePopoverOpen}>
-                                        <PopoverTrigger asChild>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                role="combobox"
-                                                aria-expanded={clientePopoverOpen}
-                                                className="h-10 w-full justify-between font-normal"
-                                            >
-                                                <span className="truncate">
-                                                    {selectedCliente
-                                                        ? `${selectedCliente.nombre_completo}${selectedCliente.documento ? ` (DNI ${selectedCliente.documento})` : ''}`
-                                                        : 'Buscar cliente por nombre o DNI...'}
-                                                </span>
-                                                <ChevronsUpDown className="h-4 w-4 shrink-0 text-slate-400" />
-                                            </Button>
-                                        </PopoverTrigger>
-                                        <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0">
-                                            <Command shouldFilter={false}>
-                                                <CommandInput
-                                                    placeholder="Buscar cliente por nombre, DNI o alias..."
-                                                    value={clienteQuery}
-                                                    onValueChange={setClienteQuery}
-                                                />
-                                                <CommandList>
-                                                    <CommandEmpty>No se encontraron clientes.</CommandEmpty>
-                                                    <CommandGroup>
-                                                        {clienteOptions.map((cliente) => (
-                                                            <CommandItem
-                                                                key={cliente.id}
-                                                                value={String(cliente.id)}
-                                                                onSelect={() => {
-                                                                    setSelectedCliente(cliente);
-                                                                    form.setData('cliente_id', String(cliente.id));
-                                                                    setClientePopoverOpen(false);
-                                                                }}
-                                                            >
-                                                                <Check
-                                                                    className={cn(
-                                                                        'mr-2 h-4 w-4 text-blue-700',
-                                                                        form.data.cliente_id === String(cliente.id)
-                                                                            ? 'opacity-100'
-                                                                            : 'opacity-0'
-                                                                    )}
-                                                                />
-                                                                <div className="min-w-0">
-                                                                    <p className="truncate font-medium text-slate-900">
-                                                                        {cliente.nombre_completo}
-                                                                    </p>
-                                                                    {cliente.documento && (
-                                                                        <p className="text-xs text-slate-500 tabular-nums">
-                                                                            DNI {cliente.documento}
+                            <form onSubmit={handleSubmit}>
+                                <DialogBody>
+                                    <div className="space-y-1.5">
+                                        <Label>Cliente</Label>
+                                        <Popover open={clientePopoverOpen} onOpenChange={setClientePopoverOpen}>
+                                            <PopoverTrigger asChild>
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    role="combobox"
+                                                    aria-expanded={clientePopoverOpen}
+                                                    className="h-10 w-full justify-between font-normal"
+                                                >
+                                                    <span className="truncate">
+                                                        {selectedCliente
+                                                            ? `${selectedCliente.nombre_completo}${selectedCliente.documento ? ` (DNI ${selectedCliente.documento})` : ''}`
+                                                            : 'Buscar cliente por nombre o DNI...'}
+                                                    </span>
+                                                    <ChevronsUpDown className="h-4 w-4 shrink-0 text-zinc-400" />
+                                                </Button>
+                                            </PopoverTrigger>
+                                            <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0">
+                                                <Command shouldFilter={false}>
+                                                    <CommandInput
+                                                        placeholder="Buscar cliente por nombre, DNI o alias..."
+                                                        value={clienteQuery}
+                                                        onValueChange={setClienteQuery}
+                                                    />
+                                                    <CommandList>
+                                                        <CommandEmpty>No se encontraron clientes.</CommandEmpty>
+                                                        <CommandGroup>
+                                                            {clienteOptions.map((cliente) => (
+                                                                <CommandItem
+                                                                    key={cliente.id}
+                                                                    value={String(cliente.id)}
+                                                                    onSelect={() => {
+                                                                        setSelectedCliente(cliente);
+                                                                        form.setData('cliente_id', String(cliente.id));
+                                                                        setClientePopoverOpen(false);
+                                                                    }}
+                                                                >
+                                                                    <Check
+                                                                        className={cn(
+                                                                            'mr-2 h-4 w-4 text-zinc-900',
+                                                                            form.data.cliente_id === String(cliente.id)
+                                                                                ? 'opacity-100'
+                                                                                : 'opacity-0'
+                                                                        )}
+                                                                    />
+                                                                    <div className="min-w-0">
+                                                                        <p className="truncate font-medium text-zinc-900">
+                                                                            {cliente.nombre_completo}
                                                                         </p>
-                                                                    )}
-                                                                </div>
-                                                            </CommandItem>
-                                                        ))}
-                                                    </CommandGroup>
-                                                </CommandList>
-                                            </Command>
-                                        </PopoverContent>
-                                    </Popover>
-                                </div>
+                                                                        {cliente.documento && (
+                                                                            <p className="text-xs text-zinc-500 tabular-nums">
+                                                                                DNI {cliente.documento}
+                                                                            </p>
+                                                                        )}
+                                                                    </div>
+                                                                </CommandItem>
+                                                            ))}
+                                                        </CommandGroup>
+                                                    </CommandList>
+                                                </Command>
+                                            </PopoverContent>
+                                        </Popover>
+                                    </div>
 
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="concepto">Concepto</Label>
-                                    <Input
-                                        id="concepto"
-                                        placeholder="Ej. Mensualidad enero 2027"
-                                        value={form.data.concepto}
-                                        onChange={(e) => form.setData('concepto', e.target.value)}
-                                        required
-                                    />
-                                </div>
-
-                                <div className="grid gap-4 sm:grid-cols-2">
                                     <div className="space-y-1.5">
-                                        <Label htmlFor="monto_soles">Monto (S/)</Label>
+                                        <Label htmlFor="concepto">Concepto</Label>
                                         <Input
-                                            id="monto_soles"
-                                            placeholder="70.00"
-                                            inputMode="decimal"
-                                            value={form.data.monto_soles}
-                                            onChange={(e) => form.setData('monto_soles', e.target.value)}
+                                            id="concepto"
+                                            placeholder="Ej. Mensualidad enero 2027"
+                                            value={form.data.concepto}
+                                            onChange={(e) => form.setData('concepto', e.target.value)}
                                             required
                                         />
                                     </div>
-                                    <div className="space-y-1.5">
-                                        <Label htmlFor="vencimiento">Fecha de vencimiento</Label>
-                                        <Input
-                                            id="vencimiento"
-                                            type="date"
-                                            value={form.data.vencimiento}
-                                            onChange={(e) => form.setData('vencimiento', e.target.value)}
-                                            required
-                                        />
-                                    </div>
-                                </div>
 
+                                    <div className="grid gap-4 sm:grid-cols-2">
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="monto_soles">Monto (S/)</Label>
+                                            <Input
+                                                id="monto_soles"
+                                                placeholder="70.00"
+                                                inputMode="decimal"
+                                                value={form.data.monto_soles}
+                                                onChange={(e) => form.setData('monto_soles', e.target.value)}
+                                                required
+                                            />
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="vencimiento">Fecha de vencimiento</Label>
+                                            <Input
+                                                id="vencimiento"
+                                                type="date"
+                                                value={form.data.vencimiento}
+                                                onChange={(e) => form.setData('vencimiento', e.target.value)}
+                                                required
+                                            />
+                                        </div>
+                                    </div>
+                                </DialogBody>
                                 <DialogFooter>
                                     <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                                         Cancelar
@@ -448,191 +462,176 @@ export default function DeudasIndex({ deudas, clientes, resumen, filters }: Deud
                     </Card>
                 )}
 
-                <section className="grid grid-cols-2 divide-x divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white lg:grid-cols-4">
+                <section className="grid grid-cols-2 divide-x divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 bg-white lg:grid-cols-4">
                     <div className="p-4">
-                        <p className="text-xs text-slate-500">Pendiente total</p>
-                        <p className="mt-1 text-lg font-bold tabular-nums text-slate-900">
+                        <p className="text-xs text-zinc-500">Pendiente total</p>
+                        <p className="mt-1 text-lg font-bold tabular-nums text-zinc-900">
                             {formatSoles(resumen.pendiente_cents)}
                         </p>
                     </div>
                     <div className="p-4">
-                        <p className="text-xs text-slate-500">Cartera vencida</p>
+                        <p className="text-xs text-zinc-500">Cartera vencida</p>
                         <p className="mt-1 text-lg font-bold tabular-nums text-red-600">
                             {formatSoles(resumen.vencido_cents)}
                         </p>
                     </div>
-                    <div className="border-t border-slate-200 p-4 lg:border-t-0">
-                        <p className="text-xs text-slate-500">Cobrado</p>
+                    <div className="border-t border-zinc-200 p-4 lg:border-t-0">
+                        <p className="text-xs text-zinc-500">Cobrado</p>
                         <p className="mt-1 text-lg font-bold tabular-nums text-emerald-700">
                             {formatSoles(resumen.pagado_cents)}
                         </p>
                     </div>
-                    <div className="border-t border-slate-200 p-4 lg:border-t-0">
-                        <p className="text-xs text-slate-500 tabular-nums">
+                    <div className="border-t border-zinc-200 p-4 lg:border-t-0">
+                        <p className="text-xs text-zinc-500 tabular-nums">
                             En vista ({resumen.filtrado_count})
                         </p>
-                        <p className="mt-1 text-lg font-bold tabular-nums text-blue-700">
+                        <p className="mt-1 text-lg font-bold tabular-nums text-zinc-900">
                             {formatSoles(resumen.filtrado_cents)}
                         </p>
                     </div>
                 </section>
 
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap gap-1.5">
-                        {filterPills.map((pill) => (
-                            <Button
-                                key={pill.key}
-                                size="sm"
-                                variant={filters.estado === pill.key ? 'accent' : 'outline'}
-                                onClick={() => handleFilter(pill.key)}
-                            >
-                                {pill.label}
-                            </Button>
-                        ))}
-                    </div>
-
-                    <div className="relative w-full sm:w-72">
-                        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                        <Input
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            placeholder="Buscar cliente, DNI o concepto..."
-                            className="h-9 bg-white pl-9 text-xs"
-                        />
-                    </div>
-                </div>
-
-                <Card className="overflow-hidden border-slate-200 bg-white">
-                    <CardContent className="p-0">
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead className="w-10">
-                                        <Checkbox
-                                            checked={allChecked}
-                                            onCheckedChange={(c) => toggleSelectAll(Boolean(c))}
-                                            aria-label="Seleccionar todas las deudas"
-                                        />
-                                    </TableHead>
-                                    <TableHead>Cliente</TableHead>
-                                    <TableHead>Concepto</TableHead>
-                                    <TableHead>Vencimiento</TableHead>
-                                    <TableHead>Estado</TableHead>
-                                    <TableHead className="text-right">Monto / Saldo</TableHead>
-                                    <TableHead className="text-right">Acción</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {deudaRows.length === 0 ? (
-                                    <TableRow>
-                                        <TableCell colSpan={7} className="py-10 text-center text-slate-500">
-                                            No hay deudas para el filtro seleccionado.
-                                        </TableCell>
-                                    </TableRow>
-                                ) : (
-                                    deudaRows.map((deuda) => {
-                                        const isOpen =
-                                            deuda.estado === 'pendiente' ||
-                                            deuda.estado === 'parcialmente_pagada' ||
-                                            deuda.estado === 'en_verificacion';
-                                        const checked = selectedIds.includes(deuda.id);
-                                        return (
-                                            <TableRow
-                                                key={deuda.id}
-                                                className={checked ? 'bg-blue-50/50' : ''}
-                                            >
-                                                <TableCell>
-                                                    <Checkbox
-                                                        checked={checked}
-                                                        onCheckedChange={() => toggleRow(deuda.id)}
-                                                        aria-label={`Seleccionar deuda ${deuda.id}`}
-                                                    />
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Link
-                                                        href={`/clientes/${deuda.cliente_id}`}
-                                                        className="font-semibold text-slate-900 hover:text-blue-700"
-                                                    >
-                                                        {deuda.cliente_nombre}
-                                                    </Link>
-                                                    {deuda.cliente_documento && (
-                                                        <p className="text-xs text-slate-500 tabular-nums">
-                                                            DNI {deuda.cliente_documento}
-                                                        </p>
-                                                    )}
-                                                </TableCell>
-                                                <TableCell>{deuda.concepto}</TableCell>
-                                                <TableCell
-                                                    className={`tabular-nums ${
-                                                        deuda.vencida ? 'font-semibold text-red-600' : 'text-slate-600'
-                                                    }`}
+                <DataTableShell
+                    filterOptions={filterPills}
+                    activeFilter={filters.estado}
+                    onFilterChange={handleFilter}
+                    searchValue={search}
+                    onSearchChange={setSearch}
+                    searchPlaceholder="Buscar cliente, DNI o concepto..."
+                    paginated={deudas}
+                    itemLabel="deudas"
+                >
+                    <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead className="w-10">
+                                    <Checkbox
+                                        checked={allChecked}
+                                        onCheckedChange={(c) => toggleSelectAll(Boolean(c))}
+                                        aria-label="Seleccionar todas las deudas"
+                                    />
+                                </TableHead>
+                                <TableHead className="w-12">#</TableHead>
+                                <TableHead>Cliente</TableHead>
+                                <TableHead>Concepto</TableHead>
+                                <TableHead>Vencimiento</TableHead>
+                                <TableHead>Estado</TableHead>
+                                <TableHead className="text-right">Monto / Saldo</TableHead>
+                                <TableHead className="text-right">Acciones</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {deudaRows.length === 0 ? (
+                                <TableEmptyRow
+                                    colSpan={8}
+                                    icon={<ReceiptText className="h-7 w-7" />}
+                                    title="No hay deudas para el filtro seleccionado"
+                                    description="Prueba con otro estado o registra una nueva cuota."
+                                />
+                            ) : (
+                                deudaRows.map((deuda, index) => {
+                                    const isOpen =
+                                        deuda.estado === 'pendiente' ||
+                                        deuda.estado === 'parcialmente_pagada' ||
+                                        deuda.estado === 'en_verificacion';
+                                    const checked = selectedIds.includes(deuda.id);
+                                    return (
+                                        <TableRow
+                                            key={deuda.id}
+                                            className={checked ? 'bg-zinc-100/70' : ''}
+                                        >
+                                            <TableCell>
+                                                <Checkbox
+                                                    checked={checked}
+                                                    onCheckedChange={() => toggleRow(deuda.id)}
+                                                    aria-label={`Seleccionar deuda ${deuda.id}`}
+                                                />
+                                            </TableCell>
+                                            <TableCell className="text-xs tabular-nums text-zinc-400">
+                                                {getRowNumber(index, deudas.from)}
+                                            </TableCell>
+                                            <TableCell>
+                                                <Link
+                                                    href={`/clientes/${deuda.cliente_id}`}
+                                                    className="font-semibold text-zinc-900 hover:underline"
                                                 >
-                                                    {formatFechaCorta(deuda.vencimiento)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <DeudaEstadoBadge estado={deuda.estado} vencida={deuda.vencida} />
-                                                </TableCell>
-                                                <TableCell className="text-right font-bold tabular-nums text-slate-900">
-                                                    <p>{formatSoles(deuda.monto_cents)}</p>
-                                                    {deuda.estado === 'parcialmente_pagada' && (
-                                                        <p className="text-[11px] font-medium text-blue-700">
-                                                            Saldo {formatSoles(deuda.saldo_pendiente_cents)}
-                                                        </p>
+                                                    {deuda.cliente_nombre}
+                                                </Link>
+                                                {deuda.cliente_documento && (
+                                                    <p className="text-xs text-zinc-500 tabular-nums">
+                                                        DNI {deuda.cliente_documento}
+                                                    </p>
+                                                )}
+                                            </TableCell>
+                                            <TableCell>{deuda.concepto}</TableCell>
+                                            <TableCell
+                                                className={`tabular-nums ${
+                                                    deuda.vencida ? 'font-semibold text-red-600' : 'text-zinc-600'
+                                                }`}
+                                            >
+                                                {formatFechaCorta(deuda.vencimiento)}
+                                            </TableCell>
+                                            <TableCell>
+                                                <DeudaEstadoBadge estado={deuda.estado} vencida={deuda.vencida} />
+                                            </TableCell>
+                                            <TableCell className="text-right font-bold tabular-nums text-zinc-900">
+                                                <p>{formatSoles(deuda.monto_cents)}</p>
+                                                {deuda.estado === 'parcialmente_pagada' && (
+                                                    <p className="text-[11px] font-medium text-zinc-500">
+                                                        Saldo {formatSoles(deuda.saldo_pendiente_cents)}
+                                                    </p>
+                                                )}
+                                            </TableCell>
+                                            <TableCell className="text-right">
+                                                <div className="flex items-center justify-end gap-1">
+                                                    <Button asChild size="sm" variant="outline">
+                                                        <Link href={`/deudas/${deuda.id}`}>
+                                                            {isOpen ? (
+                                                                <>
+                                                                    <Banknote className="h-3.5 w-3.5 text-emerald-600" />
+                                                                    Cobrar
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <Eye className="h-3.5 w-3.5 text-zinc-700" />
+                                                                    Detalle
+                                                                </>
+                                                            )}
+                                                        </Link>
+                                                    </Button>
+                                                    {isOpen && (
+                                                        <>
+                                                            <Button
+                                                                type="button"
+                                                                size="icon"
+                                                                variant="ghost"
+                                                                className="h-8 w-8"
+                                                                onClick={() => handleRecordatorio(deuda.id)}
+                                                                aria-label="Enviar recordatorio"
+                                                            >
+                                                                <Send className="h-3.5 w-3.5 text-zinc-600" />
+                                                            </Button>
+                                                            <Button
+                                                                type="button"
+                                                                size="icon"
+                                                                variant="ghost"
+                                                                className="h-8 w-8"
+                                                                onClick={() => handleAnular(deuda.id)}
+                                                                aria-label="Anular deuda"
+                                                            >
+                                                                <Ban className="h-3.5 w-3.5 text-red-600" />
+                                                            </Button>
+                                                        </>
                                                     )}
-                                                </TableCell>
-                                                <TableCell className="text-right">
-                                                    <div className="flex items-center justify-end gap-1">
-                                                        <Button asChild size="sm" variant="outline">
-                                                            <Link href={`/deudas/${deuda.id}`}>
-                                                                {isOpen ? (
-                                                                    <>
-                                                                        <Banknote className="h-3.5 w-3.5 text-emerald-600" />
-                                                                        Cobrar
-                                                                    </>
-                                                                ) : (
-                                                                    <>
-                                                                        <Eye className="h-3.5 w-3.5 text-blue-700" />
-                                                                        Detalle
-                                                                    </>
-                                                                )}
-                                                            </Link>
-                                                        </Button>
-                                                        {isOpen && (
-                                                            <>
-                                                                <Button
-                                                                    type="button"
-                                                                    size="icon"
-                                                                    variant="ghost"
-                                                                    className="h-8 w-8"
-                                                                    onClick={() => handleRecordatorio(deuda.id)}
-                                                                    aria-label="Enviar recordatorio"
-                                                                >
-                                                                    <Send className="h-3.5 w-3.5 text-blue-700" />
-                                                                </Button>
-                                                                <Button
-                                                                    type="button"
-                                                                    size="icon"
-                                                                    variant="ghost"
-                                                                    className="h-8 w-8"
-                                                                    onClick={() => handleAnular(deuda.id)}
-                                                                    aria-label="Anular deuda"
-                                                                >
-                                                                    <Ban className="h-3.5 w-3.5 text-red-600" />
-                                                                </Button>
-                                                            </>
-                                                        )}
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        );
-                                    })
-                                )}
-                            </TableBody>
-                        </Table>
-                    </CardContent>
-                </Card>
-
-                <PaginationBar paginated={deudas} />
+                                                </div>
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })
+                            )}
+                        </TableBody>
+                    </Table>
+                </DataTableShell>
             </div>
 
             {selectedIds.length > 0 && (

@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Enums\PagoEstado;
 use App\Models\PagoRecibido;
 use App\Support\EmpresaContext;
+use App\Support\RolePermissions;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -36,6 +37,7 @@ class HandleInertiaRequests extends Middleware
                     'name' => $user->name,
                     'email' => $user->email,
                     'rol' => $user->rol,
+                    'permisos' => RolePermissions::forRole($user->rol),
                     'densidad_tabla' => $user->densidad_tabla ?? 'comoda',
                     'empresa_id' => $user->empresa_id,
                     'empresa_nombre' => $user->empresa?->nombre,

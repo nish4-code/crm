@@ -24,9 +24,9 @@ export default function Login() {
         <div className="grid min-h-screen lg:grid-cols-2">
             <Head title="Kobra · Iniciar sesión" />
 
-            <div className="relative hidden flex-col justify-between overflow-hidden bg-[#111315] p-12 text-zinc-100 lg:flex">
+            <div className="relative hidden flex-col justify-between overflow-hidden bg-[#09090b] p-12 text-zinc-100 lg:flex">
                 <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-zinc-950 shadow-sm">
                         <Wallet className="h-5 w-5" />
                     </div>
                     <div>
@@ -48,7 +48,7 @@ export default function Login() {
 
                     <div className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
                         <div className="flex items-start gap-3">
-                            <Zap className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                            <Zap className="mt-0.5 h-4 w-4 shrink-0 text-white" />
                             <div>
                                 <p className="text-xs font-semibold text-white">Conciliación automática exacta</p>
                                 <p className="text-xs text-zinc-400">
@@ -57,7 +57,7 @@ export default function Login() {
                             </div>
                         </div>
                         <div className="flex items-start gap-3">
-                            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-white" />
                             <div>
                                 <p className="text-xs font-semibold text-white">Libro mayor N:M y cobranza activa</p>
                                 <p className="text-xs text-zinc-400">
@@ -66,7 +66,7 @@ export default function Login() {
                             </div>
                         </div>
                         <div className="flex items-start gap-3">
-                            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-white" />
                             <div>
                                 <p className="text-xs font-semibold text-white">Aislamiento multiempresa</p>
                                 <p className="text-xs text-zinc-400">
@@ -89,7 +89,7 @@ export default function Login() {
             <div className="flex flex-col items-center justify-center bg-white px-6 py-12 sm:px-12">
                 <div className="w-full max-w-sm space-y-8">
                     <div className="flex items-center gap-2.5 lg:hidden">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white">
+                        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-900 text-white">
                             <Wallet className="h-5 w-5" />
                         </div>
                         <span className="text-lg font-bold tracking-tight text-zinc-900">Kobra</span>

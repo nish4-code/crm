@@ -20,7 +20,7 @@ class AlertaConfigController extends Controller
 
     public function index(Request $request): Response
     {
-        $empresaId = (int) $request->user()->empresa_id;
+        $empresaId = (string) $request->user()->empresa_id;
 
         $config = ConfiguracionAlerta::query()->firstOrCreate(
             ['empresa_id' => $empresaId],
@@ -59,7 +59,7 @@ class AlertaConfigController extends Controller
                 'correo_habilitado' => $config->correo_habilitado,
                 'correo_remitente_nombre' => $config->correo_remitente_nombre ?? 'Kobra Alertas',
                 'correo_remitente_email' => $config->correo_remitente_email ?? '',
-                'usuarios_destinatarios' => array_map('intval', $config->usuarios_destinatarios ?? []),
+                'usuarios_destinatarios' => array_map('strval', $config->usuarios_destinatarios ?? []),
                 'correos_adicionales' => implode(', ', $config->correos_adicionales ?? []),
                 'telegram_habilitado' => $config->telegram_habilitado,
                 'telegram_bot_token' => $config->telegram_bot_token ?? '',
@@ -79,7 +79,7 @@ class AlertaConfigController extends Controller
             'correo_remitente_nombre' => ['nullable', 'string', 'max:120'],
             'correo_remitente_email' => ['nullable', 'email', 'max:150'],
             'usuarios_destinatarios' => ['nullable', 'array'],
-            'usuarios_destinatarios.*' => ['integer'],
+            'usuarios_destinatarios.*' => ['uuid'],
             'correos_adicionales' => ['nullable', 'string', 'max:1000'],
             'telegram_habilitado' => ['required', 'boolean'],
             'telegram_bot_token' => ['nullable', 'string', 'max:180'],
@@ -100,12 +100,12 @@ class AlertaConfigController extends Controller
         }
 
         ConfiguracionAlerta::query()->updateOrCreate(
-            ['empresa_id' => (int) $request->user()->empresa_id],
+            ['empresa_id' => (string) $request->user()->empresa_id],
             [
                 'correo_habilitado' => (bool) $validated['correo_habilitado'],
                 'correo_remitente_nombre' => $validated['correo_remitente_nombre'] ?: null,
                 'correo_remitente_email' => $validated['correo_remitente_email'] ?: null,
-                'usuarios_destinatarios' => array_values(array_unique(array_map('intval', $validated['usuarios_destinatarios'] ?? []))),
+                'usuarios_destinatarios' => array_values(array_unique(array_map('strval', $validated['usuarios_destinatarios'] ?? []))),
                 'correos_adicionales' => array_values(array_unique($extras)),
                 'telegram_habilitado' => (bool) $validated['telegram_habilitado'],
                 'telegram_bot_token' => $validated['telegram_bot_token'] ? trim($validated['telegram_bot_token']) : null,
@@ -120,7 +120,7 @@ class AlertaConfigController extends Controller
     public function testCorreo(Request $request): RedirectResponse
     {
         $config = ConfiguracionAlerta::query()
-            ->where('empresa_id', (int) $request->user()->empresa_id)
+            ->where('empresa_id', (string) $request->user()->empresa_id)
             ->firstOrFail();
 
         $result = $this->alertService->sendTestEmail($config, (string) $request->user()->email);
@@ -131,7 +131,7 @@ class AlertaConfigController extends Controller
     public function testTelegram(Request $request): RedirectResponse
     {
         $config = ConfiguracionAlerta::query()
-            ->where('empresa_id', (int) $request->user()->empresa_id)
+            ->where('empresa_id', (string) $request->user()->empresa_id)
             ->firstOrFail();
 
         if (! $config->telegram_bot_token || ! $config->telegram_chat_id) {

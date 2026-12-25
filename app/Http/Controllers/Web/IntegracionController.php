@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Models\ApiTokenEmpresa;
 use App\Models\WebhookEndpoint;
 use App\Models\WebhookEntrega;
 use App\Services\Webhooks\WebhookDispatcherService;
@@ -51,10 +52,52 @@ class IntegracionController extends Controller
                 'created_at' => $e->created_at?->setTimezone('America/Lima')->format('Y-m-d H:i:s'),
             ]);
 
+        $apiTokens = ApiTokenEmpresa::query()
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (ApiTokenEmpresa $t): array => [
+                'id' => $t->id,
+                'nombre' => $t->nombre,
+                'token_prefix' => $t->token_prefix,
+                'permisos' => $t->permisos,
+                'activo' => $t->activo,
+                'ultimo_uso_at' => $t->ultimo_uso_at?->setTimezone('America/Lima')->format('Y-m-d H:i'),
+            ]);
+
         return Inertia::render('Configuracion/Integraciones', [
             'webhooks' => $webhooks,
             'entregas' => $entregas,
+            'apiTokens' => $apiTokens,
         ]);
+    }
+
+    public function storeApiToken(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'nombre' => ['required', 'string', 'max:120'],
+        ]);
+
+        $plain = 'kbr_'.Str::random(40);
+
+        ApiTokenEmpresa::query()->create([
+            'nombre' => $validated['nombre'],
+            'token_hash' => hash('sha256', $plain),
+            'token_prefix' => substr($plain, 0, 14),
+            'permisos' => ['clientes:rw', 'deudas:rw', 'pagos:r'],
+            'activo' => true,
+        ]);
+
+        return back()
+            ->with('success', 'Llave API pública generada. Guárdala ahora porque solo se muestra una vez.')
+            ->with('generated_token', $plain)
+            ->with('generated_device_name', 'API · '.$validated['nombre']);
+    }
+
+    public function destroyApiToken(ApiTokenEmpresa $apiToken): RedirectResponse
+    {
+        $apiToken->delete();
+
+        return back()->with('success', 'Llave API revocada y eliminada.');
     }
 
     public function storeWebhook(Request $request): RedirectResponse

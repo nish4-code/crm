@@ -19,7 +19,7 @@ class ProcessAvisoCrudoJob implements ShouldQueue
     public int $maxExceptions = 3;
 
     public function __construct(
-        public readonly int $avisoCrudoId,
+        public readonly string $avisoCrudoId,
     ) {}
 
     public function backoff(): array

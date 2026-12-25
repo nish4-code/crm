@@ -15,7 +15,7 @@ class EquipoController extends Controller
 {
     public function index(Request $request): Response
     {
-        $empresaId = (int) $request->user()->empresa_id;
+        $empresaId = (string) $request->user()->empresa_id;
 
         $usuarios = User::query()
             ->with('sucursal:id,nombre')
@@ -48,7 +48,7 @@ class EquipoController extends Controller
         return Inertia::render('Configuracion/Equipo', [
             'usuarios' => $usuarios,
             'sucursales' => $sucursales,
-            'currentUserId' => (int) $request->user()->id,
+            'currentUserId' => (string) $request->user()->id,
         ]);
     }
 
@@ -59,16 +59,16 @@ class EquipoController extends Controller
             'email' => ['required', 'email', 'max:150', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8'],
             'rol' => ['required', 'in:admin,supervisor,operador,cobrador,contador'],
-            'sucursal_id' => ['nullable', 'integer'],
+            'sucursal_id' => ['nullable', 'uuid'],
         ]);
 
         $sucursalId = null;
         if (! empty($validated['sucursal_id'])) {
-            $sucursalId = Sucursal::query()->findOrFail((int) $validated['sucursal_id'])->id;
+            $sucursalId = Sucursal::query()->findOrFail((string) $validated['sucursal_id'])->id;
         }
 
         User::query()->create([
-            'empresa_id' => (int) $request->user()->empresa_id,
+            'empresa_id' => (string) $request->user()->empresa_id,
             'sucursal_id' => $sucursalId,
             'name' => $validated['name'],
             'email' => strtolower(trim($validated['email'])),
@@ -82,7 +82,7 @@ class EquipoController extends Controller
 
     public function updateRol(Request $request, User $usuario): RedirectResponse
     {
-        if ((int) $usuario->empresa_id !== (int) $request->user()->empresa_id) {
+        if ((string) $usuario->empresa_id !== (string) $request->user()->empresa_id) {
             abort(404);
         }
 
@@ -97,11 +97,11 @@ class EquipoController extends Controller
 
     public function toggleUsuario(Request $request, User $usuario): RedirectResponse
     {
-        if ((int) $usuario->empresa_id !== (int) $request->user()->empresa_id) {
+        if ((string) $usuario->empresa_id !== (string) $request->user()->empresa_id) {
             abort(404);
         }
 
-        if ((int) $usuario->id === (int) $request->user()->id) {
+        if ((string) $usuario->id === (string) $request->user()->id) {
             return back()->with('error', 'No puedes desactivar tu propio usuario.');
         }
 

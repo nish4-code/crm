@@ -54,7 +54,7 @@ interface AgingItem {
 }
 
 interface TopMoroso {
-    cliente_id: number;
+    cliente_id: string;
     nombre_completo: string;
     telefono: string | null;
     cuotas_vencidas: number;
@@ -62,7 +62,7 @@ interface TopMoroso {
 }
 
 interface PagoReciente {
-    id: number;
+    id: string;
     pagador_raw: string;
     monto_cents: number;
     proveedor: string;
@@ -91,7 +91,7 @@ interface DashboardProps {
     serieDiaria: SerieDiariaItem[];
     ultimosPagos: PagoReciente[];
     cuentas: Array<{
-        id: number;
+        id: string;
         nombre: string;
         proveedor: string;
         identificador: string;
@@ -100,7 +100,7 @@ interface DashboardProps {
         cantidad_mes: number;
     }>;
     dispositivos: Array<{
-        id: number;
+        id: string;
         nombre: string;
         cuenta_nombre: string;
         activo: boolean;
@@ -271,8 +271,8 @@ export default function DashboardIndex({
                                     <AreaChart data={chartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
                                         <defs>
                                             <linearGradient id="ingresosBlue" x1="0" y1="0" x2="0" y2="1">
-                                                <stop offset="0%" stopColor="#059669" stopOpacity={0.22} />
-                                                <stop offset="100%" stopColor="#059669" stopOpacity={0.01} />
+                                                <stop offset="0%" stopColor="#18181b" stopOpacity={0.18} />
+                                                <stop offset="100%" stopColor="#18181b" stopOpacity={0.01} />
                                             </linearGradient>
                                         </defs>
                                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
@@ -290,7 +290,7 @@ export default function DashboardIndex({
                                             tickFormatter={(v: number) => `S/ ${v}`}
                                         />
                                         <Tooltip
-                                            cursor={{ stroke: '#059669', strokeWidth: 1, strokeDasharray: '3 3' }}
+                                            cursor={{ stroke: '#18181b', strokeWidth: 1, strokeDasharray: '3 3' }}
                                             content={({ active, payload, label }) => {
                                                 if (!active || !payload || payload.length === 0) return null;
                                                 const row = payload[0].payload as { montoCents: number; cantidad: number };
@@ -310,10 +310,10 @@ export default function DashboardIndex({
                                         <Area
                                             type="monotone"
                                             dataKey="montoSoles"
-                                            stroke="#059669"
+                                            stroke="#18181b"
                                             strokeWidth={2}
                                             fill="url(#ingresosBlue)"
-                                            activeDot={{ r: 4, fill: '#059669', stroke: '#ffffff', strokeWidth: 2 }}
+                                            activeDot={{ r: 4, fill: '#18181b', stroke: '#ffffff', strokeWidth: 2 }}
                                         />
                                     </AreaChart>
                                 </ResponsiveContainer>
@@ -550,7 +550,7 @@ export default function DashboardIndex({
                                                 </div>
                                                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
                                                     <div
-                                                        className="h-full rounded-full bg-emerald-600"
+                                                        className="h-full rounded-full bg-zinc-900"
                                                         style={{ width: `${Math.max(share, cuenta.total_mes_cents > 0 ? 8 : 0)}%` }}
                                                     />
                                                 </div>

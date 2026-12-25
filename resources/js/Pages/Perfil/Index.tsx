@@ -25,7 +25,7 @@ import {
 
 interface PerfilProps {
     perfil: {
-        id: number;
+        id: string;
         name: string;
         email: string;
         rol: string;

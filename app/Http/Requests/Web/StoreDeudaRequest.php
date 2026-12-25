@@ -14,7 +14,7 @@ class StoreDeudaRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'cliente_id' => ['required', 'integer'],
+            'cliente_id' => ['required', 'uuid'],
             'concepto' => ['required', 'string', 'max:180'],
             'monto_soles' => ['required', 'string', 'regex:/^\d{1,9}(?:,\d{3})*(?:\.\d{1,2})?$/'],
             'vencimiento' => ['required', 'date'],

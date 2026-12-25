@@ -33,7 +33,7 @@ interface SistemaProps {
         limite_dispositivos: number;
     };
     eventos: Array<{
-        id: number;
+        id: string;
         evento: string;
         usuario: string;
         ip_address: string | null;

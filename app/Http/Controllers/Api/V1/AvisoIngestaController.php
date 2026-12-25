@@ -9,6 +9,7 @@ use App\Jobs\ProcessAvisoCrudoJob;
 use App\Models\AvisoCrudo;
 use App\Models\Dispositivo;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Str;
 
 class AvisoIngestaController extends Controller
 {
@@ -35,6 +36,7 @@ class AvisoIngestaController extends Controller
         ]));
 
         $inserted = AvisoCrudo::query()->insertOrIgnore([
+            'id' => (string) Str::uuid7(),
             'empresa_id' => $dispositivo->empresa_id,
             'dispositivo_id' => $dispositivo->id,
             'cuenta_receptora_id' => $dispositivo->cuenta_receptora_id,
@@ -47,7 +49,7 @@ class AvisoIngestaController extends Controller
             'recibido_at' => now(),
         ]);
 
-        $avisoId = (int) AvisoCrudo::query()
+        $avisoId = (string) AvisoCrudo::query()
             ->where('empresa_id', $dispositivo->empresa_id)
             ->where('hash_dedupe', $hashDedupe)
             ->value('id');

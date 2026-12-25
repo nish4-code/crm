@@ -10,8 +10,8 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('configuracion_alertas', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('empresa_id')->unique()->constrained('empresas')->restrictOnDelete();
+            $table->uuid('id')->primary();
+            $table->foreignUuid('empresa_id')->unique()->constrained('empresas')->restrictOnDelete();
             $table->boolean('correo_habilitado')->default(false);
             $table->string('correo_remitente_nombre', 120)->nullable();
             $table->string('correo_remitente_email', 150)->nullable();
@@ -28,7 +28,7 @@ return new class extends Migration
             DB::statement('alter table configuracion_alertas enable row level security');
             DB::statement('drop policy if exists rls_empresa_isolation on configuracion_alertas');
             DB::statement(
-                "create policy rls_empresa_isolation on configuracion_alertas using (coalesce(nullif(current_setting('app.empresa_id', true), '')::bigint, empresa_id) = empresa_id)"
+                "create policy rls_empresa_isolation on configuracion_alertas using (coalesce(nullif(current_setting('app.empresa_id', true), '')::uuid, empresa_id) = empresa_id)"
             );
         }
     }
